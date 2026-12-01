@@ -466,6 +466,26 @@ export async function listModels(provider, key) {
 }
 
 /**
+ * Verbindungsfehler genauer erklären. Der Browser meldet nur «Load failed» oder «Failed to fetch»,
+ * egal ob das Gerät offline ist, ein Netz den Dienst sperrt oder iOS die App im Hintergrund
+ * angehalten hat. Darum: Offline-Status prüfen, Ursache anhängen, typische Gründe nennen.
+ * @param {unknown} err
+ * @param {string} host
+ * @returns {string}
+ */
+export function connectionMessage(err, host) {
+  const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+  if (!online) return 'Kein Internet. Die KI-Erfassung braucht eine Verbindung.';
+  const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : '';
+  return (
+    `Keine Verbindung zu ${host}${cause ? ` (${cause})` : ''}, obwohl das Gerät online ist. ` +
+    'Häufige Gründe: die App wurde während der Auswertung verlassen oder der Bildschirm gesperrt, ' +
+    'oder das WLAN (z. B. Firmennetz), ein VPN oder ein Inhaltsblocker sperrt KI-Dienste. ' +
+    'Tipp: In der App bleiben und «Erneut versuchen», sonst WLAN aus und mit mobilen Daten probieren.'
+  );
+}
+
+/**
  * Verständliche Fehlermeldung aus den typisierten SDK-Fehlern (Anthropic).
  * @param {unknown} err
  * @param {typeof import('@anthropic-ai/sdk').default} A
@@ -479,7 +499,7 @@ function explainAnthropic(err, A) {
   if (err instanceof A.RateLimitError) return 'Zu viele Anfragen oder Guthaben aufgebraucht. Bitte später erneut versuchen.';
   if (err instanceof A.BadRequestError) return 'Die Anfrage wurde abgelehnt. Häufigste Ursache: Guthaben des API-Kontos aufgebraucht.';
   if (err instanceof A.APIConnectionTimeoutError) return 'Zeitüberschreitung. Bitte erneut versuchen.';
-  if (err instanceof A.APIConnectionError) return 'Keine Verbindung. Die KI-Erfassung braucht Internet.';
+  if (err instanceof A.APIConnectionError) return connectionMessage(err, 'api.anthropic.com');
   if (err instanceof A.APIError) return `Dienst nicht verfügbar (Fehler ${err.status ?? 'unbekannt'}). Bitte später erneut versuchen.`;
   return err instanceof Error ? err.message : 'Unbekannter Fehler.';
 }
@@ -498,7 +518,7 @@ function explainOpenAI(err, O) {
   if (err instanceof O.RateLimitError) return 'Zu viele Anfragen oder Guthaben aufgebraucht. Bitte später erneut versuchen.';
   if (err instanceof O.BadRequestError) return 'Die Anfrage wurde abgelehnt (ungültige Anfrage oder Modell ohne Bildunterstützung).';
   if (err instanceof O.APIConnectionTimeoutError) return 'Zeitüberschreitung. Bitte erneut versuchen.';
-  if (err instanceof O.APIConnectionError) return 'Keine Verbindung. Die KI-Erfassung braucht Internet.';
+  if (err instanceof O.APIConnectionError) return connectionMessage(err, 'api.openai.com');
   if (err instanceof O.APIError) return `Dienst nicht verfügbar (Fehler ${err.status ?? 'unbekannt'}). Bitte später erneut versuchen.`;
   return err instanceof Error ? err.message : 'Unbekannter Fehler.';
 }

@@ -322,3 +322,42 @@ test('Packung per Barcode (Open Food Facts) ohne KI-Schlüssel', async ({ page }
   expect(day.food.find((f) => f.source === 'barcode')).toMatchObject({ kcal: 158, protein: 28, grams: 250, salt: 0.3 });
   await expect(page.locator('#micro')).toContainText('Salz 0.3');
 });
+
+test('Verbindung bricht ab: genaue Meldung, «Erneut versuchen» mit demselben Foto', async ({ page }) => {
+  let fail = true;
+  let posts = 0;
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    posts++;
+    if (fail) return route.abort('connectionreset');
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-opus-5-5',
+        content: [{ type: 'text', text: JSON.stringify(ESTIMATE) }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    });
+  });
+  await setup(page);
+  await page.goto('/#profil');
+  await page.fill('#api-key', KEY);
+  await page.click('#api-key-save');
+  await page.goto('/#ernaehrung');
+  await page.setInputFiles('#photo-input', IMAGE);
+  await expect(page.locator('#photo-error')).toContainText('Keine Verbindung zu api.anthropic.com');
+  await expect(page.locator('#photo-error')).toContainText('mobilen Daten');
+  const before = posts;
+  fail = false;
+  await page.click('#photo-again');
+  await expect(page.locator('#photo-dish')).toHaveText('Älplermagronen mit Apfelmus');
+  expect(posts).toBe(before + 1);
+});

@@ -310,7 +310,7 @@ export function photoBlock(ctx, snap) {
     fileInput,
     st.status === 'idle' ? idleBody(ctx, snap) : null,
     st.status === 'loading' ? loadingBody() : null,
-    st.status === 'error' ? errorBody(ctx) : null,
+    st.status === 'error' ? errorBody(ctx, snap) : null,
     st.status === 'done' && st.result ? mealBody(ctx, snap, st.result) : null,
     st.status === 'done' && st.product ? productBody(ctx, st.product) : null,
     st.status !== 'idle' ? actions(ctx) : null,
@@ -415,8 +415,11 @@ function loadingBody() {
   );
 }
 
-/** @param {Ctx} ctx */
-function errorBody(ctx) {
+/**
+ * @param {Ctx} ctx
+ * @param {NonNullable<Ctx['snap']>} snap
+ */
+function errorBody(ctx, snap) {
   if (st.error === 'noKey') {
     return h(
       'div',
@@ -430,7 +433,6 @@ function errorBody(ctx) {
       h('a', { href: '#profil', class: 'btn primary' }, 'Schlüssel hinterlegen'),
     );
   }
-  void ctx;
   return h(
     'div',
     { class: 'photo-head' },
@@ -440,8 +442,21 @@ function errorBody(ctx) {
       { class: 'photo-meta' },
       h('strong', {}, 'Keine Schätzung möglich'),
       h('span', { class: 'small', id: 'photo-error' }, st.error),
+      canRetry()
+        ? h(
+            'button',
+            { type: 'button', class: 'btn primary', id: 'photo-again', on: { click: () => estimate(ctx, snap) } },
+            'Erneut versuchen',
+          )
+        : null,
     ),
   );
+}
+
+/** Dasselbe Foto bzw. dieselbe Beschreibung nochmals schicken, ohne neu zu fotografieren. */
+function canRetry() {
+  if (!activeProvider() || st.mode === 'packung') return false;
+  return st.mode === 'text' ? st.description.length >= 3 : Boolean(st.base64);
 }
 
 /**
