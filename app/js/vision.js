@@ -161,23 +161,28 @@ async function viaAnthropic(a, req) {
   const content = [];
   if (req.imageBase64) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: req.imageBase64 } });
   content.push({ type: 'text', text: req.text });
+  const t0 = Date.now();
   let response;
   try {
-    response = await client.beta.messages.create(
-      {
-        model: a.model,
-        max_tokens: 16000,
-        // Bei einer Ablehnung durch Sicherheitsfilter übernimmt automatisch ein Ersatzmodell.
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: req.schema } },
-        system: req.system,
-        messages: [{ role: 'user', content }],
-      },
-      { signal: req.signal },
-    );
+    // Streaming: Die Antwort trifft laufend ein (inkl. «ping»). iOS bricht Verbindungen ab,
+    // auf denen rund 60 s lang nichts ankommt; ohne Streaming kommt bis zum Schluss nichts.
+    response = await client.beta.messages
+      .stream(
+        {
+          model: a.model,
+          max_tokens: 16000,
+          // Bei einer Ablehnung durch Sicherheitsfilter übernimmt automatisch ein Ersatzmodell.
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+          output_config: { effort: 'medium', format: { type: 'json_schema', schema: req.schema } },
+          system: req.system,
+          messages: [{ role: 'user', content }],
+        },
+        { signal: req.signal },
+      )
+      .finalMessage();
   } catch (err) {
-    throw new Error(explainAnthropic(err, Anthropic));
+    throw new Error(explainAnthropic(err, Anthropic, t0));
   }
   if (response.stop_reason === 'refusal') throw new Error('Die Anfrage wurde abgelehnt. Bitte ein anderes Foto versuchen.');
   if (response.stop_reason === 'max_tokens') throw new Error('Die Antwort wurde abgeschnitten. Bitte erneut versuchen.');
@@ -201,24 +206,38 @@ async function viaOpenAI(a, req) {
   const content = [];
   if (req.imageBase64) content.push({ type: 'input_image', image_url: `data:image/jpeg;base64,${req.imageBase64}`, detail: 'auto' });
   content.push({ type: 'input_text', text: req.text });
-  let response;
+  const t0 = Date.now();
+  let text = '';
+  let refused = false;
+  /** @type {string | null} */
+  let status = null;
   try {
-    response = await client.responses.create(
+    // Streaming und kurze Denkzeit: iOS bricht Verbindungen ab, auf denen rund 60 s lang
+    // nichts ankommt. Ohne Streaming kommt bis zur fertigen Antwort kein einziges Byte.
+    const stream = await client.responses.create(
       {
         model: a.model,
         instructions: req.system,
         input: [{ role: 'user', content }],
         text: { format: { type: 'json_schema', name: req.schemaName, schema: req.schema, strict: true } },
+        ...(/^(gpt-5|o\d)/.test(a.model) ? { reasoning: { effort: /** @type {const} */ ('low') } } : {}),
+        stream: true,
       },
       { signal: req.signal },
     );
+    for await (const ev of stream) {
+      if (ev.type === 'response.output_text.delta') text += ev.delta;
+      else if (ev.type === 'response.refusal.delta') refused = true;
+      else if (ev.type === 'response.completed' || ev.type === 'response.incomplete') status = ev.response.status ?? null;
+      else if (ev.type === 'response.failed') throw new Error(ev.response.error?.message ?? 'Die Auswertung ist fehlgeschlagen.');
+      else if (ev.type === 'error') throw new Error(ev.message || 'Die Auswertung ist fehlgeschlagen.');
+    }
   } catch (err) {
-    throw new Error(explainOpenAI(err, OpenAI));
+    throw new Error(explainOpenAI(err, OpenAI, t0));
   }
-  if (response.status === 'incomplete') throw new Error('Die Antwort wurde abgeschnitten. Bitte erneut versuchen.');
-  const refused = response.output.some((o) => o.type === 'message' && o.content.some((c) => c.type === 'refusal'));
+  if (status === 'incomplete') throw new Error('Die Antwort wurde abgeschnitten. Bitte erneut versuchen.');
   if (refused) throw new Error('Die Anfrage wurde abgelehnt. Bitte ein anderes Foto versuchen.');
-  return response.output_text;
+  return text;
 }
 
 /**
@@ -479,14 +498,17 @@ export async function listModels(provider, key) {
  * angehalten hat. Darum: Offline-Status prüfen, Ursache anhängen, typische Gründe nennen.
  * @param {unknown} err
  * @param {string} host
+ * @param {number} [t0] Startzeit der Anfrage (ms); die Dauer hilft bei der Ursachensuche
  * @returns {string}
  */
-export function connectionMessage(err, host) {
+export function connectionMessage(err, host, t0) {
   const online = typeof navigator === 'undefined' || navigator.onLine !== false;
   if (!online) return 'Kein Internet. Die KI-Erfassung braucht eine Verbindung.';
   const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : '';
+  const secs = t0 ? Math.round((Date.now() - t0) / 1000) : null;
+  const detail = [cause, secs !== null ? `nach ${secs} s` : ''].filter(Boolean).join(', ');
   return (
-    `Keine Verbindung zu ${host}${cause ? ` (${cause})` : ''}, obwohl das Gerät online ist. ` +
+    `Keine Verbindung zu ${host}${detail ? ` (${detail})` : ''}, obwohl das Gerät online ist. ` +
     'Häufige Gründe: die App wurde während der Auswertung verlassen oder der Bildschirm gesperrt, ' +
     'oder das WLAN (z. B. Firmennetz), ein VPN oder ein Inhaltsblocker sperrt KI-Dienste. ' +
     'Tipp: In der App bleiben und «Erneut versuchen», sonst WLAN aus und mit mobilen Daten probieren.'
@@ -497,9 +519,10 @@ export function connectionMessage(err, host) {
  * Verständliche Fehlermeldung aus den typisierten SDK-Fehlern (Anthropic).
  * @param {unknown} err
  * @param {typeof import('@anthropic-ai/sdk').default} A
+ * @param {number} [t0] Startzeit der Anfrage (ms)
  * @returns {string}
  */
-function explainAnthropic(err, A) {
+function explainAnthropic(err, A, t0) {
   if (err instanceof A.APIUserAbortError) return 'Abgebrochen.';
   if (err instanceof A.AuthenticationError) return 'Der API-Schlüssel ist ungültig. Bitte unter Profil → KI-Erfassung prüfen.';
   if (err instanceof A.PermissionDeniedError) return 'Der API-Schlüssel hat keine Berechtigung für dieses Modell.';
@@ -507,7 +530,7 @@ function explainAnthropic(err, A) {
   if (err instanceof A.RateLimitError) return 'Zu viele Anfragen oder Guthaben aufgebraucht. Bitte später erneut versuchen.';
   if (err instanceof A.BadRequestError) return 'Die Anfrage wurde abgelehnt. Häufigste Ursache: Guthaben des API-Kontos aufgebraucht.';
   if (err instanceof A.APIConnectionTimeoutError) return 'Zeitüberschreitung. Bitte erneut versuchen.';
-  if (err instanceof A.APIConnectionError) return connectionMessage(err, 'api.anthropic.com');
+  if (err instanceof A.APIConnectionError) return connectionMessage(err, 'api.anthropic.com', t0);
   if (err instanceof A.APIError) return `Dienst nicht verfügbar (Fehler ${err.status ?? 'unbekannt'}). Bitte später erneut versuchen.`;
   return err instanceof Error ? err.message : 'Unbekannter Fehler.';
 }
@@ -516,9 +539,10 @@ function explainAnthropic(err, A) {
  * Verständliche Fehlermeldung aus den typisierten SDK-Fehlern (OpenAI).
  * @param {unknown} err
  * @param {typeof import('openai').default} O
+ * @param {number} [t0] Startzeit der Anfrage (ms)
  * @returns {string}
  */
-function explainOpenAI(err, O) {
+function explainOpenAI(err, O, t0) {
   if (err instanceof O.APIUserAbortError) return 'Abgebrochen.';
   if (err instanceof O.AuthenticationError) return 'Der API-Schlüssel ist ungültig. Bitte unter Profil → KI-Erfassung prüfen.';
   if (err instanceof O.PermissionDeniedError) return 'Der API-Schlüssel hat keine Berechtigung für dieses Modell.';
@@ -526,7 +550,7 @@ function explainOpenAI(err, O) {
   if (err instanceof O.RateLimitError) return 'Zu viele Anfragen oder Guthaben aufgebraucht. Bitte später erneut versuchen.';
   if (err instanceof O.BadRequestError) return 'Die Anfrage wurde abgelehnt (ungültige Anfrage oder Modell ohne Bildunterstützung).';
   if (err instanceof O.APIConnectionTimeoutError) return 'Zeitüberschreitung. Bitte erneut versuchen.';
-  if (err instanceof O.APIConnectionError) return connectionMessage(err, 'api.openai.com');
+  if (err instanceof O.APIConnectionError) return connectionMessage(err, 'api.openai.com', t0);
   if (err instanceof O.APIError) return `Dienst nicht verfügbar (Fehler ${err.status ?? 'unbekannt'}). Bitte später erneut versuchen.`;
   return err instanceof Error ? err.message : 'Unbekannter Fehler.';
 }

@@ -27,6 +27,54 @@ const ESTIMATE = {
   tip: 'Heute Abend proteinreich ergänzen.',
 };
 
+/**
+ * Fertige Nachricht als Anthropic-Ereignisstrom (SSE), wie bei `stream: true`.
+ * @param {any} msg
+ */
+function anthropicSse(msg) {
+  /** @type {[string, any][]} */
+  const ev = [
+    [
+      'message_start',
+      { type: 'message_start', message: { ...msg, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+    ],
+    ['ping', { type: 'ping' }],
+  ];
+  msg.content.forEach((/** @type {any} */ b, /** @type {number} */ i) => {
+    ev.push(['content_block_start', { type: 'content_block_start', index: i, content_block: { type: 'text', text: '' } }]);
+    ev.push(['content_block_delta', { type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: b.text } }]);
+    ev.push(['content_block_stop', { type: 'content_block_stop', index: i }]);
+  });
+  ev.push([
+    'message_delta',
+    { type: 'message_delta', delta: { stop_reason: msg.stop_reason, stop_sequence: null }, usage: { output_tokens: 1 } },
+  ]);
+  ev.push(['message_stop', { type: 'message_stop' }]);
+  return ev.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+}
+
+/**
+ * Text als OpenAI-Responses-Ereignisstrom (SSE).
+ * @param {string} text
+ */
+function openaiSse(text) {
+  const response = { id: 'resp_test', object: 'response', created_at: 0, model: 'gpt-5.5', output: [] };
+  const ev = [
+    { type: 'response.created', sequence_number: 0, response: { ...response, status: 'in_progress' } },
+    {
+      type: 'response.output_text.delta',
+      sequence_number: 1,
+      item_id: 'msg_1',
+      output_index: 0,
+      content_index: 0,
+      delta: text.slice(0, 20),
+    },
+    { type: 'response.output_text.delta', sequence_number: 2, item_id: 'msg_1', output_index: 0, content_index: 0, delta: text.slice(20) },
+    { type: 'response.completed', sequence_number: 3, response: { ...response, status: 'completed' } },
+  ];
+  return ev.map((d) => `event: ${d.type}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+}
+
 /** @param {import('@playwright/test').Page} page */
 async function setup(page) {
   await page.goto('/');
@@ -64,11 +112,11 @@ async function mockApi(page, opts = {}) {
       stop_details: null,
       usage: { input_tokens: 2400, output_tokens: 600 },
     };
-    return route.fulfill({
-      status: opts.status ?? 200,
-      headers: { ...cors, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const status = opts.status ?? 200;
+    if (status === 200 && req.postDataJSON()?.stream) {
+      return route.fulfill({ status, headers: { ...cors, 'content-type': 'text/event-stream' }, body: anthropicSse(body) });
+    }
+    return route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   });
   return requests;
 }
@@ -101,6 +149,7 @@ test('Foto → Gericht, Kalorien, Portion anpassen → übernehmen', async ({ pa
   const { body, headers } = requests[0];
   expect(body.model).toBe('claude-opus-5-5');
   expect(body.fallbacks).toBe('default');
+  expect(body.stream).toBe(true);
   expect(headers['anthropic-beta']).toContain('server-side-fallback-2026-07-01');
   expect(headers['x-api-key']).toBe(KEY);
   expect(body.output_config.format.type).toBe('json_schema');
@@ -261,7 +310,8 @@ test('GPT als Anbieter: Responses-API mit Bild und JSON-Schema', async ({ page }
       ],
       usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20 },
     };
-    return route.fulfill({ headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    void body;
+    return route.fulfill({ headers: { ...CORS, 'content-type': 'text/event-stream' }, body: openaiSse(JSON.stringify(ESTIMATE)) });
   });
   await setup(page);
   await page.goto('/#profil');
@@ -278,6 +328,9 @@ test('GPT als Anbieter: Responses-API mit Bild und JSON-Schema', async ({ page }
   expect(calls[0].headers.authorization).toBe('Bearer sk-proj-test0123456789abcdefghij');
   const b = calls[0].body;
   expect(b.model).toBe('gpt-5.5');
+  // Streaming und kurze Denkzeit gegen den iOS-Abbruch stiller Verbindungen
+  expect(b.stream).toBe(true);
+  expect(b.reasoning).toEqual({ effort: 'low' });
   expect(b.text.format).toMatchObject({ type: 'json_schema', name: 'mahlzeit', strict: true });
   expect(b.input[0].content[0].type).toBe('input_image');
   expect(b.input[0].content[0].image_url).toMatch(/^data:image\/jpeg;base64,/);
@@ -334,8 +387,8 @@ test('Verbindung bricht ab: genaue Meldung, «Erneut versuchen» mit demselben F
     if (fail) return route.abort('connectionreset');
     return route.fulfill({
       status: 200,
-      headers: { ...cors, 'content-type': 'application/json' },
-      body: JSON.stringify({
+      headers: { ...cors, 'content-type': 'text/event-stream' },
+      body: anthropicSse({
         id: 'msg_test',
         type: 'message',
         role: 'assistant',
@@ -343,7 +396,6 @@ test('Verbindung bricht ab: genaue Meldung, «Erneut versuchen» mit demselben F
         content: [{ type: 'text', text: JSON.stringify(ESTIMATE) }],
         stop_reason: 'end_turn',
         stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 1 },
       }),
     });
   });
@@ -355,6 +407,7 @@ test('Verbindung bricht ab: genaue Meldung, «Erneut versuchen» mit demselben F
   await page.setInputFiles('#photo-input', IMAGE);
   await expect(page.locator('#photo-error')).toContainText('Keine Verbindung zu api.anthropic.com');
   await expect(page.locator('#photo-error')).toContainText('mobilen Daten');
+  await expect(page.locator('#photo-error')).toContainText(/nach \d+ s/);
   const before = posts;
   fail = false;
   await page.click('#photo-again');
