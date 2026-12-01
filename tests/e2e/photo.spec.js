@@ -361,3 +361,35 @@ test('Verbindung bricht ab: genaue Meldung, «Erneut versuchen» mit demselben F
   await expect(page.locator('#photo-dish')).toHaveText('Älplermagronen mit Apfelmus');
   expect(posts).toBe(before + 1);
 });
+
+test('Profil: «Verbindung testen» zeigt gesperrten Dienst bzw. Erfolg', async ({ page }) => {
+  let block = true;
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-allow-methods': 'GET, OPTIONS',
+    };
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (block) return route.abort('connectionrefused');
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        data: [{ id: 'claude-opus-5-5', type: 'model', display_name: 'x', created_at: '2026-01-01T00:00:00Z' }],
+        has_more: false,
+        first_id: null,
+        last_id: null,
+      }),
+    });
+  });
+  await setup(page);
+  await page.goto('/#profil');
+  await page.fill('#api-key', KEY);
+  await page.click('#api-key-save');
+  await page.click('#ai-models-load');
+  await expect(page.locator('#ai-conn-result')).toContainText('Keine Verbindung zu api.anthropic.com');
+  block = false;
+  await page.click('#ai-models-load');
+  await expect(page.locator('#ai-conn-result')).toContainText('Verbindung zu Claude (Anthropic) klappt');
+});

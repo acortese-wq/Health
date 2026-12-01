@@ -660,6 +660,8 @@ function dataCard(ctx) {
 /** Vom Anbieter geladene Modellnamen (nur für die laufende Sitzung). */
 /** @type {Record<string, string[]>} */
 const modelOptions = { anthropic: [], openai: [] };
+/** Ergebnis des letzten Verbindungstests (nur für diese Sitzung). @type {{ ok: boolean, text: string } | null} */
+let connResult = null;
 
 /** @param {Ctx} ctx */
 function visionCard(ctx) {
@@ -778,15 +780,18 @@ function visionCard(ctx) {
                   click: async () => {
                     try {
                       modelOptions[p] = await listModels(p, key);
-                      ctx.toast(`${modelOptions[p].length} Modelle geladen`);
-                    } catch {
-                      ctx.toast('Modelle konnten nicht geladen werden. Schlüssel und Verbindung prüfen.', 'error');
+                      connResult = {
+                        ok: true,
+                        text: `Verbindung zu ${PROVIDERS[p].label} klappt, Schlüssel gültig, ${modelOptions[p].length} Modelle geladen.`,
+                      };
+                    } catch (err) {
+                      connResult = { ok: false, text: err instanceof Error ? err.message : String(err) };
                     }
                     ctx.go('profil');
                   },
                 },
               },
-              'Verfügbare Modelle laden',
+              'Verbindung testen',
             )
           : null,
         key
@@ -810,6 +815,9 @@ function visionCard(ctx) {
             )
           : null,
       ),
+      connResult
+        ? h('p', { class: connResult.ok ? 'note info' : 'note warn', id: 'ai-conn-result', role: 'status' }, connResult.text)
+        : null,
     ),
   );
 }

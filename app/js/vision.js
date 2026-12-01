@@ -454,14 +454,22 @@ export async function listModels(provider, key) {
     const OpenAI = mod.default;
     const client = new OpenAI({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0 });
     const ids = [];
-    for await (const m of client.models.list()) if (/^(gpt|o\d)/.test(m.id)) ids.push(m.id);
+    try {
+      for await (const m of client.models.list()) if (/^(gpt|o\d)/.test(m.id)) ids.push(m.id);
+    } catch (err) {
+      throw new Error(explainOpenAI(err, OpenAI));
+    }
     return ids.sort().reverse();
   }
   /** @type {typeof import('@anthropic-ai/sdk').default} */
   const Anthropic = mod.default;
   const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 0 });
   const ids = [];
-  for await (const m of client.models.list()) ids.push(m.id);
+  try {
+    for await (const m of client.models.list()) ids.push(m.id);
+  } catch (err) {
+    throw new Error(explainAnthropic(err, Anthropic));
+  }
   return ids;
 }
 

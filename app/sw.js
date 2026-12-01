@@ -1,6 +1,6 @@
 // Service Worker: App-Schale offline verfügbar machen. Gesundheitsdaten liegen im
 // localStorage und werden hier nicht berührt.
-const VERSION = 'v3.24.1';
+const VERSION = 'v3.24.2';
 const CACHE = `cockpit-${VERSION}`;
 const ASSETS = [
   './',
