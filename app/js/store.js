@@ -32,7 +32,9 @@ export const STORAGE_KEY = 'gesundheitscockpit';
 // Schema 5 (2026-10): eigene Mahlzeiten aus mehreren Einträgen («savedMeals»).
 // Schema 6 (2026-11): Heisshunger-Notfall pro Tag («cravings»: Auslöser, Stärke vorher/nachher, Ausgang).
 // Schema 7 (2026-11): Hunger vor und Sättigung nach dem Essen auf der Skala 1–10 («hungerBefore», «fullAfter»).
-export const SCHEMA_VERSION = 7;
+// Schema 8 (2026-12): Programm wie in der Ernährungstherapie: eigene Ziele («goals», pro Tag «goals»),
+// Lernfortschritt («learn») und Fragen für die Fachperson («questions»).
+export const SCHEMA_VERSION = 8;
 
 /**
  * @typedef {'m' | 'f'} Sex
@@ -65,6 +67,7 @@ export const SCHEMA_VERSION = 7;
  *   steps?: number, sleepH?: number, restingHr?: number, waterMl?: number, complete?: boolean, period?: boolean,
  *   supps?: import('./domain/supplements.js').Intake[],
  *   cravings?: import('./domain/craving.js').CravingLog[],
+ *   goals?: string[],
  * }} Day
  * @typedef {{ id: string, name: string, kcal: number, protein: number, carbs?: number, fat?: number, sugar?: number, satFat?: number, fiber?: number, salt?: number }} FoodPreset
  * @typedef {{ id: string, label: string, mg: number, ml?: number }} CaffeinePreset
@@ -91,6 +94,9 @@ export const SCHEMA_VERSION = 7;
  *   shopping: import('./domain/planner.js').ShoppingList | null,
  *   supplements: import('./domain/supplements.js').Supplement[],
  *   savedMeals: SavedMeal[],
+ *   goals: import('./domain/program.js').Goal[],
+ *   learn: Record<string, import('./domain/program.js').LessonProgress>,
+ *   questions: import('./domain/program.js').Question[],
  *   lastBackup?: string,
  *   demo?: boolean,
  * }} State
@@ -141,6 +147,9 @@ export function emptyState() {
     shopping: null,
     supplements: [],
     savedMeals: [],
+    goals: [],
+    learn: {},
+    questions: [],
   };
 }
 
@@ -363,6 +372,43 @@ export function sanitize(raw) {
       });
     }
   }
+  if (Array.isArray(raw.goals)) {
+    const ids = new Set();
+    for (const x of raw.goals.slice(0, 50)) {
+      if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) continue;
+      let id = typeof x.id === 'string' && x.id ? x.id : uid();
+      if (ids.has(id)) id = uid();
+      ids.add(id);
+      s.goals.push({
+        id,
+        text: x.text.trim().slice(0, 140),
+        perWeek: isNum(x.perWeek) && Number.isInteger(x.perWeek) && x.perWeek >= 1 && x.perWeek <= 7 ? x.perWeek : 7,
+        createdAt: typeof x.createdAt === 'string' && isISODate(x.createdAt) ? x.createdAt : new Date().toISOString().slice(0, 10),
+        ...(typeof x.lesson === 'string' && x.lesson ? { lesson: x.lesson.slice(0, 40) } : {}),
+        ...(x.archived === true ? { archived: true } : {}),
+      });
+    }
+  }
+  if (isObj(raw.learn)) {
+    for (const [k, v] of Object.entries(raw.learn).slice(0, 100)) {
+      if (!/^[\w-]{1,40}$/.test(k) || !isObj(v) || typeof v.done !== 'string' || !isISODate(v.done)) continue;
+      s.learn[k] = {
+        done: v.done,
+        ...(isNum(v.answer) && Number.isInteger(v.answer) && v.answer >= 0 && v.answer < 10 ? { answer: v.answer } : {}),
+      };
+    }
+  }
+  if (Array.isArray(raw.questions)) {
+    for (const x of raw.questions.slice(0, 200)) {
+      if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) continue;
+      s.questions.push({
+        id: typeof x.id === 'string' && x.id ? x.id : uid(),
+        text: x.text.trim().slice(0, 500),
+        createdAt: typeof x.createdAt === 'string' && isISODate(x.createdAt) ? x.createdAt : new Date().toISOString().slice(0, 10),
+        ...(x.done === true ? { done: true } : {}),
+      });
+    }
+  }
   if (Array.isArray(raw.supplements)) {
     const now = new Date().toISOString();
     const ids = new Set();
@@ -465,6 +511,10 @@ function sanitizeDay(d, seen) {
         : [],
     );
     if (cravings.length) out.cravings = cravings;
+  }
+  if (Array.isArray(d.goals)) {
+    const goals = [...new Set(d.goals.filter((x) => typeof x === 'string' && x).map((x) => x.slice(0, 60)))].slice(0, 50);
+    if (goals.length) out.goals = goals;
   }
   if (Array.isArray(d.supps)) {
     const supps = d.supps.flatMap((x) =>

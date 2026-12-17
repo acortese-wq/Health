@@ -361,6 +361,14 @@ einzeln abhaken (Mood: «Morgens» und «Abends» je 1 Kapsel); die Einnahme spe
 | Wein | bewusst nicht übernommen | Zhao, JAMA Netw Open 2023; Wood, Lancet 2018 |
 | Einordnung | Die Langlebigkeit der Regionen selbst ist umstritten (Altersangaben); der Check stützt sich auf die unabhängig belegten Gewohnheiten. | Buettner 2016; Newman 2019 (Preprint) |
 
+## Programm: Lernen, Ziele, Ernährungsberatung
+
+Angelehnt an begleitete Ernährungstherapien (z. B. digitale Angebote mit Fachperson), ohne deren Inhalte zu übernehmen. Die Begleitung durch eine Fachperson (Chat, Video) kann eine App nicht ersetzen; die App bereitet sie vor.
+
+- **Lernprogramm** (`#lernen`): 12 eigene Lektionen (je ca. 5 Min., eine pro Woche empfohlen) mit Kernaussagen, einer Verständnisfrage und einem Wochenexperiment. Quellen pro Lektion: Hall KD et al., Lancet 2011;378:826–837; Burke LE et al., J Am Diet Assoc 2011;111:92–102; Wycherley TP et al., Am J Clin Nutr 2012;96:1281–1298; Ello-Martin JA et al., Am J Clin Nutr 2007;85:1465–1477; Malik VS et al., Am J Clin Nutr 2013;98:1084–1102; Hollands GJ et al., Cochrane 2015 CD011045; Gollwitzer & Sheeran, Adv Exp Soc Psychol 2006;38:69–119; Paluch AE et al., Lancet Public Health 2022;7:e219–e228; Al Khatib HK et al., Eur J Clin Nutr 2017;71:614–624; Adams & Leary, J Soc Clin Psychol 2007;26:1120–1144; Wing & Phelan, Am J Clin Nutr 2005;82:222S–225S; Lally P et al., Eur J Soc Psychol 2010;40:998–1009. Die Lektionen «Hunger verstehen» und «Etiketten lesen» sind praktische Hinweise ohne Einzelquelle.
+- **Eigene Ziele** (`#ziele`): Handlungsziele mit Häufigkeit pro Woche, Abhaken pro Tag, Wochenbilanz und Wochen in Folge. Konkrete Ziele mit Selbstbeobachtung gehören zu den wirksamsten Techniken (Michie S et al., Health Psychol 2009;28:690–701).
+- **Ernährungsberatung** (`#beratung`): Kostenübernahme nach KLV Art. 9b (ärztliche Verordnung, zugelassene Fachperson, u. a. Adipositas ab BMI 30 und Folgeerkrankungen; üblich sechs Sitzungen pro Verordnung; vorher bei der Krankenkasse nachfragen), Fragenliste für die Sitzung. Ziele, Lernstand und offene Fragen stehen im Bericht.
+
 ## Bewusste Grenzen
 
 - Die 7700 kcal/kg sind eine Näherung. Der adaptive Bedarf gleicht diesen Fehler aus, weil er auf der tatsächlichen Gewichtsentwicklung beruht.

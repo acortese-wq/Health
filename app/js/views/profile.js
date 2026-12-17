@@ -71,7 +71,12 @@ export function viewProfile(ctx) {
             { class: 'small' },
             'Zusammenfassung der letzten 4 Wochen (Gewicht, Energie, Essverhalten, Pyramide, Nährstoffe, Labor) zum Ausdrucken oder als PDF. Bei einem BMI ab 30 übernimmt die Grundversicherung Ernährungsberatung auf ärztliche Verordnung (KLV Art. 9b).',
           ),
-          h('a', { class: 'btn', href: '#bericht', id: 'open-report' }, 'Bericht erstellen'),
+          h(
+            'div',
+            { class: 'btn-row' },
+            h('a', { class: 'btn', href: '#bericht', id: 'open-report' }, 'Bericht erstellen'),
+            h('a', { class: 'btn', href: '#beratung', id: 'open-counsel' }, 'Beratung vorbereiten'),
+          ),
         )
       : null,
     profileForm(ctx, p),

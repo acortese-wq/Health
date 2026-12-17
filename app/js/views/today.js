@@ -40,6 +40,7 @@ import {
   SMALL_KCAL,
 } from '../domain/fasting.js';
 import { addDays, isNum } from '../domain/util.js';
+import { programTodayCard } from './program.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
 
@@ -56,6 +57,7 @@ export function viewToday(ctx) {
     summary(ctx, snap),
     planTodayCard(ctx),
     supplementTodayCard(ctx),
+    programTodayCard(ctx),
     hints(snap),
     h(
       'div',
@@ -99,6 +101,9 @@ export function viewNutrition(ctx) {
               h('a', { href: '#intuitiv', class: 'btn', id: 'coach-intuitiv' }, 'Intuitives Essen'),
               h('a', { href: '#gelueste', class: 'btn', id: 'coach-gelueste' }, 'Gelüste und Mangel'),
               h('a', { href: '#auffuellen', class: 'btn', id: 'coach-fill' }, 'Nährstoffe gezielt auffüllen'),
+              h('a', { href: '#lernen', class: 'btn', id: 'coach-learn' }, 'Lernprogramm'),
+              h('a', { href: '#ziele', class: 'btn', id: 'coach-goals' }, 'Meine Ziele'),
+              h('a', { href: '#beratung', class: 'btn', id: 'coach-counsel' }, 'Ernährungsberatung'),
             ),
             journalCard(ctx),
             behaviorCard(ctx, snap),

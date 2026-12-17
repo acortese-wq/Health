@@ -11,6 +11,7 @@ import { addGroups } from '../domain/foodgroups.js';
 import { mealSlots, cravingPatterns, TRIGGERS } from '../domain/meals.js';
 import { LABS } from '../domain/clinical.js';
 import { CYCLE_OPTIONS } from '../domain/cycle.js';
+import { goalSummary, learnProgress, perWeekText } from '../domain/program.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
 
@@ -214,6 +215,7 @@ export function viewReport(ctx) {
           ]),
         )
       : null,
+    programSection(ctx),
     h(
       'section',
       { class: 'card' },
@@ -231,5 +233,37 @@ export function viewReport(ctx) {
           )
         : null,
     ),
+  );
+}
+
+/**
+ * Ziele (diese und letzte Woche), Lernprogramm und offene Fragen für die Sitzung.
+ * @param {Ctx} ctx
+ */
+function programSection(ctx) {
+  const now = goalSummary(ctx.state.goals, ctx.state.days, ctx.today);
+  const prev = goalSummary(ctx.state.goals, ctx.state.days, addDays(ctx.today, -7));
+  const learn = learnProgress(ctx.state.learn);
+  const open = ctx.state.questions.filter((q) => !q.done);
+  if (!now.total && !learn.done && !open.length) return null;
+  return h(
+    'section',
+    { class: 'card', id: 'report-program' },
+    h('h2', {}, 'Ziele, Lernprogramm und Fragen'),
+    now.total
+      ? table(
+          'Ziele',
+          now.rows.map((r, i) =>
+            tr(
+              r.goal.text,
+              `${perWeekText(r.goal.perWeek)} · diese Woche ${r.count}×, letzte Woche ${prev.rows[i]?.count ?? 0}×${r.streak >= 2 ? ` · ${r.streak} Wochen in Folge` : ''}`,
+            ),
+          ),
+        )
+      : null,
+    learn.done ? h('p', { class: 'small' }, `Lernprogramm: ${learn.done} von ${learn.total} Lektionen abgeschlossen.`) : null,
+    open.length
+      ? h('div', {}, h('h3', {}, 'Meine Fragen'), h('ol', { id: 'report-questions' }, ...open.map((q) => h('li', {}, q.text))))
+      : null,
   );
 }

@@ -18,6 +18,7 @@ import { viewMindful } from './views/mindful.js';
 import { viewLust } from './views/lust.js';
 import { viewIntuitive, viewCravings } from './views/intuitive.js';
 import { viewReplenish } from './views/replenish.js';
+import { viewLearn, viewGoals, viewCounsel } from './views/program.js';
 import { takeConnectToken } from './garminlink.js';
 import { viewTraining } from './views/training.js';
 import { viewHealth } from './views/health.js';
@@ -74,6 +75,9 @@ const HIDDEN = [
   { id: 'intuitiv', label: 'Intuitives Essen', icon: '', render: viewIntuitive, dated: false },
   { id: 'gelueste', label: 'Gelüste und Mangel', icon: '', render: viewCravings, dated: false },
   { id: 'auffuellen', label: 'Gezielt auffüllen', icon: '', render: viewReplenish, dated: false },
+  { id: 'lernen', label: 'Lernprogramm', icon: '', render: viewLearn, dated: false },
+  { id: 'ziele', label: 'Meine Ziele', icon: '', render: viewGoals, dated: true },
+  { id: 'beratung', label: 'Ernährungsberatung', icon: '', render: viewCounsel, dated: false },
 ];
 /** Frühere Adressen weiter unterstützen (Lesezeichen, Home-Bildschirm). */
 const ALIASES = /** @type {Record<string, string>} */ ({ gewicht: 'fortschritt' });
