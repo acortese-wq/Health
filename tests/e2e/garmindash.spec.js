@@ -28,7 +28,7 @@ test('Garmin-Dashboard: Kennzahlen, Erholung, Diagramme, Aktivitäten, Tageswert
 
 test('Garmin-Dashboard ohne Daten: Hinweis statt leerer Kacheln', async ({ page }) => {
   await page.goto('/');
-  await page.fill('#p-birth', '1977-05-09');
+  await page.fill('#p-birth', '1977-03-15');
   await page.fill('#p-height', '172');
   await page.fill('#p-startkg', '95');
   await page.fill('#p-goalkg', '80');
@@ -87,7 +87,7 @@ test('Garmin Health API über eigenen Worker: verbinden, automatisch abgleichen,
     return route.fulfill({ status: 404, headers: cors });
   });
   await page.goto('/');
-  await page.fill('#p-birth', '1977-05-09');
+  await page.fill('#p-birth', '1977-03-15');
   await page.fill('#p-height', '172');
   await page.fill('#p-startkg', '95');
   await page.fill('#p-goalkg', '80');

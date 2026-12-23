@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { ageOn, adaptiveTdee, bmrMifflin, formulaTdee, planTarget, proteinTarget, KCAL_PER_KG } from '../../app/js/domain/energy.js';
 
 test('ageOn zählt vollendete Jahre', () => {
-  assert.equal(ageOn('1977-05-09', '2026-10-17'), 49);
-  assert.equal(ageOn('1977-05-09', '2027-05-08'), 49);
-  assert.equal(ageOn('1977-05-09', '2027-05-09'), 50);
+  assert.equal(ageOn('1977-03-15', '2026-10-17'), 49);
+  assert.equal(ageOn('1977-03-15', '2027-03-14'), 49);
+  assert.equal(ageOn('1977-03-15', '2027-03-15'), 50);
 });
 
 test('Mifflin-St Jeor: Referenzrechnung', () => {

@@ -56,7 +56,7 @@ export function demoState(today) {
   s.profile = {
     name: 'Beispiel',
     sex: 'm',
-    birthDate: '1977-05-09',
+    birthDate: '1977-03-15',
     heightCm: 172,
     startDate: start,
     startWeightKg: 95,

@@ -35,7 +35,7 @@ test('Nährstoffe: Ring, Balken, 7 Tage, Vorschlag erfassen, Suche', async ({ pa
 
 test('Vorlieben: ohne Fisch, Fleisch und Milch keine solchen Vorschläge; Abdeckungshinweis bei Schnellerfassung', async ({ page }) => {
   await page.goto('/');
-  await page.fill('#p-birth', '1977-05-09');
+  await page.fill('#p-birth', '1977-03-15');
   await page.fill('#p-height', '172');
   await page.fill('#p-startkg', '95');
   await page.fill('#p-goalkg', '80');

@@ -1,3 +1,10 @@
 node_modules/
 test-results/
 playwright-report/
+
+# Persönliche Gesundheitsnotizen: nie einchecken (Repository ist öffentlich)
+profil.md
+verlauf.md
+*.privat.*
+gesundheitscockpit-*.json
+gesundheitscockpit-*.csv

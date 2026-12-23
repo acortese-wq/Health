@@ -8,7 +8,7 @@ function profile() {
   return {
     name: 'Test',
     sex: /** @type {'m'} */ ('m'),
-    birthDate: '1977-05-09',
+    birthDate: '1977-03-15',
     heightCm: 172,
     startDate: '2026-10-17',
     startWeightKg: 95,
