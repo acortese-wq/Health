@@ -5,7 +5,7 @@
 
 import { h, meter, fmtDate } from '../ui/dom.js';
 import { LESSONS } from '../data/lessons.js';
-import { goalSummary, learnProgress, nextLesson, perWeekText } from '../domain/program.js';
+import { MAX_GOALS, goalSummary, learnProgress, nextLesson, perWeekText } from '../domain/program.js';
 import { uid } from '../store.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
@@ -25,6 +25,11 @@ function addGoal(ctx, text, perWeek, lesson) {
     return ctx.toast('Dieses Ziel gibt es schon.', 'error');
   }
   ctx.commit((s) => {
+    // Obergrenze erreicht: das älteste abgeschlossene Ziel weicht, nie das neue
+    if (s.goals.length >= MAX_GOALS) {
+      const oldest = s.goals.findIndex((g) => g.archived);
+      s.goals.splice(Math.max(0, oldest), 1);
+    }
     s.goals.push({ id: uid(), text: t.slice(0, 140), perWeek, createdAt: ctx.today, ...(lesson ? { lesson } : {}) });
   }, 'Ziel hinzugefügt');
 }
@@ -431,12 +436,12 @@ export function viewCounsel(ctx) {
         h(
           'li',
           {},
-          'Anerkannt sind unter anderem Adipositas (BMI ab 30) und Folgeerkrankungen von Übergewicht, Diabetes, Herz-Kreislauf-, Nieren- und Verdauungskrankheiten sowie Nahrungsmittelallergien.',
+          'Anerkannt sind unter anderem Adipositas (BMI ab 30), seit 2024 auch Übergewicht (BMI ab 25) mit einer Folgeerkrankung, die sich durch Abnehmen bessert, dazu Stoffwechsel-, Herz-Kreislauf-, Nieren- und Verdauungskrankheiten sowie Nahrungsmittelallergien.',
         ),
         h(
           'li',
           {},
-          'Üblich sind sechs Sitzungen pro Verordnung; für weitere braucht es eine neue Verordnung. Auch digitale Angebote mit zugelassenen Fachpersonen rechnen so ab.',
+          'Bis zu sechs Sitzungen pro Verordnung; sie kann wiederholt werden. Nach zwölf Sitzungen begründet die Ärztin oder der Arzt den weiteren Bedarf gegenüber der Kasse. Auch digitale Angebote mit zugelassenen Fachpersonen rechnen so ab.',
         ),
         h('li', {}, 'Vorher bei der Krankenkasse nachfragen. Manche Zusatzversicherungen zahlen auch ohne Verordnung einen Teil.'),
       ),
@@ -446,7 +451,9 @@ export function viewCounsel(ctx) {
             { class: `note ${bmiNow >= 30 ? 'info' : 'warn'}`, id: 'counsel-bmi' },
             bmiNow >= 30
               ? `Dein BMI liegt bei ${bmiNow.toFixed(1)}. Damit erfüllst du in der Regel die Voraussetzung: Sprich deine Hausärztin oder deinen Hausarzt auf eine Verordnung an.`
-              : `Dein BMI liegt bei ${bmiNow.toFixed(1)}. Unter 30 übernimmt die Grundversicherung nur bei einer anerkannten Erkrankung (z. B. Diabetes, Bluthochdruck); frag in der Hausarztpraxis nach.`,
+              : bmiNow >= 25
+                ? `Dein BMI liegt bei ${bmiNow.toFixed(1)}. Zwischen 25 und 30 zahlt die Grundversicherung, wenn eine Folgeerkrankung besteht (z. B. Diabetes, Bluthochdruck, Schlafapnoe). Frag in der Hausarztpraxis nach.`
+                : `Dein BMI liegt bei ${bmiNow.toFixed(1)}. Unter 25 zahlt die Grundversicherung nur bei einer anerkannten Erkrankung (z. B. Diabetes, Nahrungsmittelallergie). Frag in der Hausarztpraxis nach.`,
           )
         : null,
       h(

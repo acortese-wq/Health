@@ -2,7 +2,8 @@
 
 Persönliche, evidenzbasierte Web-App für Gewicht, Ernährung, Training, Schlaf, Blutdruck, Laborwerte und Vorsorge.
 Sie läuft im Browser, ist auf dem Handy installierbar (PWA) und funktioniert offline.
-**Alle Gesundheitsdaten bleiben auf dem Gerät.** Es gibt keinen Server, kein Konto und kein Tracking.
+**Alle Gesundheitsdaten bleiben auf dem Gerät.** Es gibt kein Konto und kein Tracking. Einzige Ausnahme ist die freiwillige
+Garmin-Anbindung über einen eigenen Cloudflare Worker.
 
 > Die App ersetzt keine ärztliche Beratung. Sie ordnet Werte nach publizierten Leitlinien ein und empfiehlt bei
 > Auffälligkeiten die Abklärung. Notfall: 144.
@@ -17,15 +18,18 @@ Navigation: fünf Hauptbereiche unten (mobil) bzw. links (Desktop), dazu **Wisse
 | **Intervallfasten** | Optional im Profil (12:12, 14:10, 16:8): Karte auf Heute mit Fastenzeit, Countdown, Proteinplan im Fenster, Markierung von Mahlzeiten ausserhalb, Einordnung im Tagesrückblick. Einträge bis 50 kcal (Milch im Kaffee) zählen nicht als Mahlzeit |
 | **Ernährung**   | **Mahlzeit fotografieren, beschreiben oder Packung scannen** (Claude oder GPT, Open Food Facts), **Lebensmittelsuche** in der **Schweizer Nährwertdatenbank des BLV** (über 1200 Lebensmittel mit Vitaminen, Mineralstoffen, Jod und Omega-3) und **Produktsuche Migros, Coop, Denner, Aldi, Lidl** (Open Food Facts, Etikettwerte inkl. Vitaminen, wo angegeben), Zuletzt gegessen, Schnellerfassung, Einträge direkt bearbeiten. **Nährstoffe** wie bei MyFitnessPal: Makro-Ring und Balken für 30 Nährstoffe mit % vom Tagesbedarf (D-A-CH), Tag oder 7-Tage-Schnitt. **Vorschlag fürs nächste Essen** (z. B. Vitamin C → Kiwi, B12 → Fisch) |
 | **Ernährungsberatung** | **Lebensmittelpyramide** (SGE-Portionen Tag/Woche), **Essrhythmus** (Energie und Protein je Mahlzeit), **Heisshunger-Analyse** (Hunger und Grund pro Eintrag, Muster mit Schlaf, Protein, Koffein), **ganze Mahlzeiten** als Vorschlag (Teller-Modell, Pasta light, Kantine), NOVA-Markierung, Sporternährung, Warnung bei zu wenig Energie (RED-S), Kaffee und Eisen, Vitamin D im Winter, Diätpause, Vergessen-Check, Hand-Methode, SCOFF-Check (nicht gespeichert), **Bericht für die Ernährungsberatung** (Druck/PDF, Hinweis KLV Art. 9b) |
+| **Coach** (Ernährung → Coach) | **Heisshunger-Notfall** (4 Fragen, passender Plan, wechselnde Tipps aus über 400 belegten Texten), **Achtsamkeitsübungen** mit Anleitung, **Lust auf Bestimmtes**, **Gelüste und Mangel** (nur belegte Zusammenhänge), **Intuitives Essen** mit Hunger- und Sättigungsskala, **Gezielt auffüllen** (Lebensmittel und Rezepte bei Nährstofflücken), Mahlzeit-Checks mit Sternen und Fotojournal |
+| **Programm** | **Lernprogramm** mit 12 Lektionen, **eigene Ziele** mit Häufigkeit pro Woche, **Vorbereitung auf die Ernährungsberatung** (Kostenübernahme, Fragenliste) |
 | **Zyklus (Frauen, freiwillig)** | Profil: natürlicher Zyklus, hormonelle Verhütung, Wechseljahre, schwanger, stillend. «Periode heute» auf Heute, Zyklustag und geschätzte Phase mit Tipps, Gewichtshinweis vor der Periode, Faktor in der Heisshunger-Analyse, **Warnung bei ausbleibender Periode** (> 90 Tage, RED-S). Schwangerschaft/Stillzeit: kein Defizit, kein Fasten, angepasste Nährstoffziele (Folat, Jod, B12, Eisen). Bleibt auf dem Gerät, nie an die KI; im Bericht nur auf Wunsch |
 | **Blue Zones** | Gesundheit: Wochen-Check der «Power 9» (Bewegung, Pflanzenbetonung, Hülsenfrüchte automatisch gemessen; Sinn, Pausen, 80-%-Regel, Familie, Umfeld, Zugehörigkeit zum Abhaken), ehrliche Einordnung der umstrittenen Altersdaten, «Wein» bewusst nicht übernommen. Vier Blue-Zones-Mahlzeiten (Sardinien, Ikaria, Okinawa, Nicoya), bevorzugt bei wenig Hülsenfrüchten |
 | **Fortschritt** | Robuster Trend (Theil-Sen und exponentielle Glättung), Planlinie, Zwischenziele, Prognose, **adaptiver Energiebedarf** aus den eigenen Daten |
 | **Training**    | Laufplan (oder Lauf plus Kraft mit **doppelter Progression**), Wochenbilanz nach WHO, Garmin-CSV-Import, Lebenserwartung durch Bewegung |
 | **Gesundheit**  | Blutdruck (ESC 2024), Taille, VO₂max, Laborwerte, **eGFR (CKD-EPI 2021)**, **FIB-4**, STOP-BANG, Schweizer Vorsorge |
-| **Wissen**      | Aussagen mit Evidenzgrad und Originalquellen |
+| **Wissen**      | Aussagen mit Evidenzgrad und Originalquellen, nach Themen und mit Suche |
 | **Profil**      | Ziele, KI-Anbieter, Backup (JSON), CSV-Export, Import, Löschen, Datenschutzhinweise |
 
 Jede Änderung lässt sich 5 Sekunden lang über «Rückgängig» zurücknehmen. Begonnene, nicht gespeicherte Eingaben bleiben beim Neuzeichnen erhalten.
+Karten auf «Heute» lassen sich zuklappen (Tipp auf den Titel); Unterseiten haben oben links «‹ Zurück».
 
 Die Methodik und alle Grenzwerte mit Quellen stehen in [docs/MEDIZIN.md](docs/MEDIZIN.md).
 
@@ -72,6 +76,11 @@ Unter «Ernährung» → «Erfassen mit KI» gibt es drei Wege:
 | **Beschreiben** | z. B. «2 Scheiben Ruchbrot mit Butter» tippen oder per iPhone-Tastatur diktieren | Schätzung |
 | **Packung** | Nährwerttabelle oder Barcode fotografieren bzw. Ziffern eingeben → Menge in Gramm wählen | genau (Packungsangabe) |
 
+**Kein Foto geht verloren:** Jedes Mahlzeit-Foto wird vor dem Versand auf dem Gerät gesichert. Klappt die Auswertung nicht
+(z. B. weil ein Firmen-WLAN KI-Dienste sperrt), erscheint es auf «Heute» unter «Foto wartet auf die Auswertung» und lässt
+sich bis zu 30 Tage später mit einem Tipp auswerten. Der Eintrag landet am Tag und zur Zeit der Aufnahme. Reisst die
+Verbindung mitten in der Antwort ab, wiederholt die App einmal automatisch.
+
 Danach: Bestandteile abwählen, **Gramm pro Bestandteil** korrigieren (alle Werte rechnen mit), Portion ½–1½, Werte prüfen, übernehmen,
 optional als Schnellknopf speichern. Dazu: **Zuletzt gegessen** als Schnellwahl, **Ballaststoffe und Salz** im Tagesüberblick,
 Kennzeichnung **«proteinreich»** (≥ 20 % der Energie aus Protein, EU-Verordnung 1924/2006).
@@ -87,7 +96,7 @@ Kennzeichnung **«proteinreich»** (≥ 20 % der Energie aus Protein, EU-Verordn
 
 - **Läufe:** Garmin Connect (Web) → Aktivitäten → «Export CSV» → in der App unter Training → «Von Garmin importieren». Läufe und Krafttraining werden übernommen, Doppelte übersprungen; Intervalle am Titel erkannt, ab 60 Minuten «langer Lauf».
 - **Tageswerte:** Garmin Connect → Apple Health → iPhone-Kurzbefehl kopiert `cockpit;schritte=…;ruhepuls=…;schlaf=…;gewicht=…` → in der App unter Heute → «Werte aus Garmin / Apple Health einfügen». Anleitung in der App.
-- Eine direkte Verbindung ist nicht möglich: Garmins Schnittstelle ist nur für zugelassene Firmenpartner mit Server zugänglich, und Web-Apps dürfen Apple Health nicht direkt lesen.
+- **Automatisch (für Inhaber eines Garmin-Health-API-Zugangs):** Ein eigener kleiner Cloudflare Worker (`worker/`) nimmt die Daten von Garmin entgegen; die App holt sie dort ab und zeigt sie im Garmin-Dashboard (Schritte, Schlaf, Ruhepuls, HRV, Body Battery, Stress, VO₂max). Einrichtung: [docs/GARMIN.md](docs/GARMIN.md). Ohne diesen Zugang bleiben die beiden Wege oben; Apple Health dürfen Web-Apps nicht direkt lesen.
 
 ### Datensicherung
 
@@ -115,7 +124,7 @@ nur die Backup-Datei; die App erinnert nach 7 Tagen ohne Backup daran.
 
 ## Deployment (GitHub Pages)
 
-**Live:** https://acortese-wq.github.io/Health/app/ (Veröffentlichung über «Deploy from branch» bei jedem Push auf `main`; `_config.yml` schliesst persönliche Dateien aus).
+**Live:** https://acortese-wq.github.io/Health/app/ (Veröffentlichung über «Deploy from branch» bei jedem Push auf `main`; `_config.yml` schliesst alles ausser der App aus). Persönliche Notizen gehören nicht ins Repository; `.gitignore` sperrt die üblichen Dateinamen.
 Alternative: Source «GitHub Actions» und den push-Auslöser in `.github/workflows/pages.yml` aktivieren; dann wird nur `app/` veröffentlicht.
 
 
@@ -135,6 +144,7 @@ npm install          # nur Entwicklungswerkzeuge (TypeScript, Playwright, Pretti
 npm start            # http://localhost:4173
 npm run check        # Formatierung + Typprüfung (strict) + Unit-Tests
 npm run test:e2e     # Browser-Tests auf Mobil- und Desktop-Viewport
+npm run sw           # Prüfsumme in app/sw.js erneuern (nach jeder Änderung in app/)
 ```
 
 ```
@@ -148,7 +158,10 @@ tests/unit/    Referenzrechnungen für jede Formel und jeden Grenzwert
 tests/e2e/     Abläufe im echten Browser (Erfassung, Backup, XSS, Layout ohne Querscrollen)
 ```
 
-Neue Datei in `app/`? Dann auch in `app/sw.js` eintragen und `VERSION` erhöhen. Ein Test prüft die Vollständigkeit.
+Die App startet immer aus dem Offline-Cache, auch ohne oder mit schlechtem Netz. Eine neue Version wird im Hintergrund
+vollständig geladen und mit einem Hinweis («Jetzt laden») oder beim nächsten Öffnen übernommen. Darum nach jeder Änderung in
+`app/`: neue Dateien in `app/sw.js` eintragen, bei Veröffentlichung `VERSION` erhöhen und `npm run sw` ausführen. Tests
+prüfen Vollständigkeit und Prüfsumme.
 
 ### Sicherheit und Datenschutz
 

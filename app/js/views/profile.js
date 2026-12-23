@@ -2,7 +2,7 @@
 import { h, field, select, fmt, fmtDate, num, str } from '../ui/dom.js';
 import { ACTIVITY_LEVELS } from '../domain/energy.js';
 import { emptyState, exportCSV, exportJSON, importJSON, safeStorage } from '../store.js';
-import { listSnapshots, restoreSnapshot } from '../safety.js';
+import { clearSnapshots, listSnapshots, restoreSnapshot } from '../safety.js';
 import { demoState } from '../demo.js';
 import { isISODate } from '../domain/util.js';
 import { FASTING_OPTIONS, FASTING_CAUTION } from '../domain/fasting.js';
@@ -14,9 +14,11 @@ import { getAiSettings, saveAiSettings, listModels, PROVIDERS } from '../vision.
 /** @typedef {import('../store.js').Profile} Profile */
 
 let confirmDelete = false;
+let confirmClear = false;
 
 /** @param {Ctx} ctx */
 export function viewProfile(ctx) {
+  confirmClear = false;
   const p = ctx.state.profile;
   return h(
     'div',
@@ -49,6 +51,28 @@ export function viewProfile(ctx) {
             showcaseButton(ctx),
           ),
         ),
+    p ? jumpNav(ctx) : null,
+    profileForm(ctx, p),
+    p ? visionCard(ctx) : null,
+    dataCard(ctx),
+    p
+      ? h(
+          'section',
+          { class: 'card', 'aria-labelledby': 'report-h' },
+          h('h2', { id: 'report-h' }, 'Bericht für die Ernährungsberatung'),
+          h(
+            'p',
+            { class: 'small' },
+            'Zusammenfassung der letzten 4 Wochen (Gewicht, Energie, Essverhalten, Pyramide, Nährstoffe, Labor) zum Ausdrucken oder als PDF. Bei einem BMI ab 30, oder ab 25 mit Folgeerkrankung, übernimmt die Grundversicherung Ernährungsberatung auf ärztliche Verordnung (KLV Art. 9b).',
+          ),
+          h(
+            'div',
+            { class: 'btn-row' },
+            h('a', { class: 'btn', href: '#bericht', id: 'open-report' }, 'Bericht erstellen'),
+            h('a', { class: 'btn', href: '#beratung', id: 'open-counsel' }, 'Beratung vorbereiten'),
+          ),
+        )
+      : null,
     p
       ? h(
           'section',
@@ -62,27 +86,6 @@ export function viewProfile(ctx) {
           showcaseButton(ctx),
         )
       : null,
-    p
-      ? h(
-          'section',
-          { class: 'card', 'aria-labelledby': 'report-h' },
-          h('h2', { id: 'report-h' }, 'Bericht für die Ernährungsberatung'),
-          h(
-            'p',
-            { class: 'small' },
-            'Zusammenfassung der letzten 4 Wochen (Gewicht, Energie, Essverhalten, Pyramide, Nährstoffe, Labor) zum Ausdrucken oder als PDF. Bei einem BMI ab 30 übernimmt die Grundversicherung Ernährungsberatung auf ärztliche Verordnung (KLV Art. 9b).',
-          ),
-          h(
-            'div',
-            { class: 'btn-row' },
-            h('a', { class: 'btn', href: '#bericht', id: 'open-report' }, 'Bericht erstellen'),
-            h('a', { class: 'btn', href: '#beratung', id: 'open-counsel' }, 'Beratung vorbereiten'),
-          ),
-        )
-      : null,
-    profileForm(ctx, p),
-    p ? visionCard(ctx) : null,
-    dataCard(ctx),
     h(
       'section',
       { class: 'card', 'aria-labelledby': 'about-h' },
@@ -118,7 +121,7 @@ export function viewProfile(ctx) {
           'li',
           {},
           h('strong', {}, 'Deine Rechte: '),
-          'Unter «Daten» kannst du jederzeit alles exportieren (JSON, CSV) oder vollständig löschen.',
+          'Unter «Daten» kannst du jederzeit alles exportieren (JSON, CSV) oder löschen, auch die automatischen Sicherungen.',
         ),
       ),
       h(
@@ -126,8 +129,54 @@ export function viewProfile(ctx) {
         { class: 'small' },
         'Die App ersetzt keine ärztliche Beratung. Alle Berechnungen beruhen auf publizierten Formeln und Leitlinien. Die Quellen findest du unter «Wissen». Bei Brustschmerz, Atemnot, Lähmungen oder Sprachstörungen wähle den Notruf 144.',
       ),
+      versionLine(),
     ),
   );
+}
+
+/**
+ * Sprungmarken: Das Profil ist lang, gesucht wird meist etwas Bestimmtes.
+ * @param {Ctx} ctx
+ */
+function jumpNav(ctx) {
+  const hasKey = Boolean(getAiSettings().keys[getAiSettings().provider]);
+  return h(
+    'nav',
+    { class: 'jump-nav', id: 'profile-jump', 'aria-label': 'Abschnitte' },
+    ...[
+      ['Angaben', 'profil-form'],
+      [hasKey ? 'KI-Erfassung' : 'KI einrichten', 'vision-h'],
+      [ctx.state.lastBackup ? 'Daten' : 'Daten sichern', 'data-h'],
+      ['Bericht', 'report-h'],
+      ['Datenschutz', 'about-h'],
+    ].map(([label, target]) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'chip',
+          id: `jump-${target}`,
+          on: { click: () => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
+        },
+        label,
+      ),
+    ),
+  );
+}
+
+/** Installierte Version (steht im Namen des Offline-Speichers); hilft bei Rückfragen. */
+function versionLine() {
+  const line = h('p', { class: 'small muted', id: 'app-version', hidden: true });
+  globalThis.caches
+    ?.keys()
+    .then((keys) => {
+      const v = keys.map((k) => /^cockpit-(v[\d.]+)/.exec(k)?.[1]).find(Boolean);
+      if (!v) return;
+      line.textContent = `App-Version ${v}`;
+      line.hidden = false;
+    })
+    .catch(() => undefined);
+  return line;
 }
 
 /**
@@ -608,7 +657,11 @@ function dataCard(ctx) {
           'div',
           { class: 'note alert stack-sm', role: 'alert' },
           h('strong', {}, 'Wirklich alle Daten auf diesem Gerät löschen?'),
-          h('p', { class: 'small' }, 'Das lässt sich nicht rückgängig machen. Lade vorher ein Backup herunter.'),
+          h(
+            'p',
+            { class: 'small' },
+            'Lade vorher am besten ein Backup herunter. Als Schutz vor Versehen bleiben die automatischen Sicherungen auf dem Gerät, bis du sie weiter unten ebenfalls löschst. Einen KI-Schlüssel entfernst du unter «KI-Erfassung».',
+          ),
           h(
             'div',
             { class: 'btn-row' },
@@ -897,6 +950,31 @@ function safetyBlock(ctx) {
           ),
         )
       : h('p', { class: 'small muted' }, 'Noch keine Sicherung vorhanden. Sie entsteht beim nächsten Speichern.'),
+    list.length
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn danger-outline',
+            id: 'snapshots-clear',
+            on: {
+              click: (e) => {
+                // Zweiter Tipp bestätigt; die Liste bleibt dabei offen
+                if (!confirmClear) {
+                  confirmClear = true;
+                  /** @type {HTMLElement} */ (e.currentTarget).textContent = 'Wirklich alle Sicherungen löschen? Nochmals tippen';
+                  return;
+                }
+                confirmClear = false;
+                clearSnapshots(storage);
+                ctx.toast('Automatische Sicherungen gelöscht');
+                ctx.go('profil');
+              },
+            },
+          },
+          'Alle Sicherungen löschen',
+        )
+      : null,
   );
 }
 

@@ -13,6 +13,9 @@ import { addDays } from './util.js';
  * @typedef {{ id: string, text: string, createdAt: string, done?: boolean }} Question
  */
 
+/** Höchstzahl gespeicherter Ziele (aktive und abgeschlossene). */
+export const MAX_GOALS = 200;
+
 /**
  * Montag der Woche (ISO-Woche) eines Datums.
  * @param {string} date YYYY-MM-DD

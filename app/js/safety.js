@@ -129,6 +129,14 @@ export function restoreSnapshot(storage, id) {
 }
 
 /**
+ * Alle automatischen Sicherungen endgültig löschen (auch beiseitegelegte, unlesbare Daten).
+ * @param {Store | undefined} storage
+ */
+export function clearSnapshots(storage) {
+  for (const k of [SNAP_KEY, META_KEY, CORRUPT_KEY]) storage?.removeItem(k);
+}
+
+/**
  * Unlesbare Hauptdaten beiseitelegen, bevor sie überschrieben werden könnten.
  * @param {Store | undefined} storage
  * @param {string} raw

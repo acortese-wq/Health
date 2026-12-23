@@ -3,6 +3,7 @@
 // (localStorage). Export/Import als JSON dient als Backup und für Gerätewechsel.
 
 import { isISODate, isNum } from './domain/util.js';
+import { MAX_GOALS } from './domain/program.js';
 import { MICRO_KEYS } from './domain/micros.js';
 import { GROUP_KEYS } from './domain/foodgroups.js';
 import { TRIGGERS } from './domain/meals.js';
@@ -374,7 +375,7 @@ export function sanitize(raw) {
   }
   if (Array.isArray(raw.goals)) {
     const ids = new Set();
-    for (const x of raw.goals.slice(0, 50)) {
+    for (const x of raw.goals.slice(0, MAX_GOALS)) {
       if (!isObj(x) || typeof x.text !== 'string' || !x.text.trim()) continue;
       let id = typeof x.id === 'string' && x.id ? x.id : uid();
       if (ids.has(id)) id = uid();

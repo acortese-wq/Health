@@ -81,3 +81,16 @@ test('Speicher: Ziele, Lernstand und Fragen werden bereinigt und bleiben erhalte
   const old = sanitize({ ...emptyState(), schema: 7, goals: undefined, learn: undefined, questions: undefined });
   assert.deepEqual([old.goals, old.learn, old.questions], [[], {}, []]);
 });
+
+test('Ziele: auch das 60. Ziel übersteht Speichern und Laden', () => {
+  const goals = Array.from({ length: 60 }, (_, i) => ({
+    id: `g${i}`,
+    text: `Ziel ${i}`,
+    perWeek: 3,
+    createdAt: '2026-12-01',
+    ...(i < 55 ? { archived: true } : {}),
+  }));
+  const s = sanitize({ ...emptyState(), goals });
+  assert.equal(s.goals.length, 60);
+  assert.equal(s.goals[59].text, 'Ziel 59');
+});

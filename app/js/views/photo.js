@@ -676,57 +676,65 @@ function errorBody(ctx, snap) {
       h('a', { href: '#profil', class: 'btn primary' }, 'Schlüssel hinterlegen'),
     );
   }
+  const message = h('p', { class: 'small', id: 'photo-error' }, st.error);
+  const buttons = h(
+    'div',
+    { class: 'btn-row' },
+    canRetry()
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn primary',
+            id: 'photo-again',
+            on: { click: () => (st.mode === 'packung' && st.blob ? scanPackage(ctx, st.blob) : estimate(ctx, snap)) },
+          },
+          'Erneut versuchen',
+        )
+      : null,
+    st.kept
+      ? h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            id: 'photo-later',
+            on: {
+              click: () => {
+                reset();
+                redraw(ctx);
+                ctx.toast('Foto gesichert. Du findest es hier und auf «Heute».');
+              },
+            },
+          },
+          'Später auswerten',
+        )
+      : null,
+  );
   return h(
     'div',
-    { class: 'photo-head' },
-    st.previewUrl ? h('img', { src: st.previewUrl, alt: 'Foto', class: 'photo-thumb' }) : null,
+    { class: 'stack-sm' },
     h(
       'div',
-      { class: 'photo-meta' },
-      h('strong', {}, 'Keine Schätzung möglich'),
-      h('span', { class: 'small', id: 'photo-error' }, st.error),
-      st.kept
-        ? h(
-            'span',
-            { class: 'small', id: 'photo-kept' },
-            `Das Foto ist gesichert (nur auf diesem Gerät, ${QUEUE_DAYS} Tage). Du kannst es später auswerten, zum Beispiel in einem anderen Netz.`,
-          )
-        : null,
+      { class: 'photo-head' },
+      st.previewUrl ? h('img', { src: st.previewUrl, alt: 'Foto', class: 'photo-thumb' }) : null,
       h(
         'div',
-        { class: 'btn-row' },
-        canRetry()
-          ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn primary',
-                id: 'photo-again',
-                on: { click: () => (st.mode === 'packung' && st.blob ? scanPackage(ctx, st.blob) : estimate(ctx, snap)) },
-              },
-              'Erneut versuchen',
-            )
-          : null,
+        { class: 'photo-meta' },
+        h('strong', {}, st.offline ? 'Keine Verbindung zur KI' : 'Keine Schätzung möglich'),
+        // Verbindungsfehler: Das Wichtige zuerst (Foto ist sicher, was tun), die Erklärung darunter
+        st.offline ? null : message,
         st.kept
           ? h(
-              'button',
-              {
-                type: 'button',
-                class: 'btn',
-                id: 'photo-later',
-                on: {
-                  click: () => {
-                    reset();
-                    redraw(ctx);
-                    ctx.toast('Foto gesichert. Du findest es hier und auf «Heute».');
-                  },
-                },
-              },
-              'Später auswerten',
+              'span',
+              { class: 'small', id: 'photo-kept' },
+              `Dein Foto ist gesichert (nur auf diesem Gerät, ${QUEUE_DAYS} Tage). Du kannst es jederzeit später auswerten.`,
             )
           : null,
       ),
     ),
+    buttons,
+    st.offline ? message : null,
   );
 }
 

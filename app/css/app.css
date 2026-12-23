@@ -1075,8 +1075,8 @@ fieldset.ex legend {
   padding-bottom: 10px;
   border-bottom: 1px solid var(--line);
 }
-.prevention li.later {
-  opacity: 0.7;
+.prevention li.later h3 {
+  color: var(--muted);
 }
 .prev-head {
   display: flex;
@@ -2353,6 +2353,58 @@ textarea {
 }
 .fold-body {
   margin-top: 12px;
+}
+.fold-closed-info {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.fold[open] > .fold-summary .fold-closed-info {
+  display: none;
+}
+
+/* Zurück auf Unterseiten, Sprungmarken, Coach-Übersicht */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: 44px;
+  padding-right: 12px;
+  color: var(--petrol);
+  font-weight: 600;
+  text-decoration: none;
+}
+.jump-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.view-profil [id] {
+  scroll-margin-top: 80px;
+}
+.menu-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.menu-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 60px;
+  height: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.menu-tile:hover,
+.menu-tile:focus-visible {
+  border-color: var(--petrol);
 }
 @media (prefers-reduced-motion: reduce) {
   .fold-summary::after {

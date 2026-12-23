@@ -353,7 +353,7 @@ export const EVIDENCE = [
     level: 'gut belegt',
     claim: 'Professionelle Ernährungsberatung verbessert den Abnehmerfolg.',
     detail:
-      'Strukturierte Beratung mit Verhaltensansätzen wirkt besser als Abnehmen allein. In der Schweiz übernimmt die Grundversicherung Ernährungsberatung durch anerkannte Fachpersonen (SVDE) bei Adipositas auf ärztliche Verordnung (KLV Art. 9b). Die App erstellt dafür einen Bericht (Profil).',
+      'Strukturierte Beratung mit Verhaltensansätzen wirkt besser als Abnehmen allein. In der Schweiz übernimmt die Grundversicherung Ernährungsberatung durch anerkannte Fachpersonen (SVDE) bei Adipositas (seit 2024 auch bei Übergewicht mit Folgeerkrankung) auf ärztliche Verordnung (KLV Art. 9b). Die App erstellt dafür einen Bericht (Profil).',
     refs: ['Krankenpflege-Leistungsverordnung (KLV) Art. 9b', 'Williams LT et al., Healthcare (Basel) 2019;7:20'],
   },
   {

@@ -7,7 +7,7 @@
 // wenn alles da ist. So laufen nie Dateien verschiedener Versionen zusammen.
 const VERSION = 'v3.26.0';
 // Prüfsumme aller App-Dateien, geschrieben von «npm run sw» (ein Unit-Test wacht darüber).
-const BUILD = 'f46f133f0d06';
+const BUILD = 'd2be7d564199';
 const CACHE = `cockpit-${VERSION}-${BUILD}`;
 const ASSETS = [
   './',
@@ -96,6 +96,7 @@ const ASSETS = [
   './js/domain/util.js',
   './js/ui/chart.js',
   './js/ui/dom.js',
+  './js/ui/fold.js',
   './js/views/garmin.js',
   './js/views/health.js',
   './js/views/photo.js',

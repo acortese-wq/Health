@@ -64,21 +64,21 @@ const SECONDARY = [
   },
   { id: 'profil', label: 'Profil', icon: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 20a8 8 0 0116 0', render: viewProfile, dated: false },
 ];
-/** Seiten ohne eigenen Navigationspunkt (z. B. aus dem Profil verlinkt). */
+/** Seiten ohne eigenen Navigationspunkt; `parent` ist der Rückweg, wenn man direkt dort einsteigt. */
 const HIDDEN = [
-  { id: 'bericht', label: 'Bericht', icon: '', render: viewReport, dated: false },
-  { id: 'rezepte', label: 'Rezepte', icon: '', render: viewRecipes, dated: true },
-  { id: 'planung', label: 'Wochenplan', icon: '', render: viewPlanner, dated: false },
-  { id: 'garmin', label: 'Garmin-Dashboard', icon: '', render: viewGarmin, dated: false },
-  { id: 'sos', label: 'Heisshunger-Notfall', icon: '', render: viewSos, dated: false },
-  { id: 'achtsam', label: 'Achtsamkeit', icon: '', render: viewMindful, dated: false },
-  { id: 'lust', label: 'Lust auf ein bestimmtes Essen', icon: '', render: viewLust, dated: false },
-  { id: 'intuitiv', label: 'Intuitives Essen', icon: '', render: viewIntuitive, dated: false },
-  { id: 'gelueste', label: 'Gelüste und Mangel', icon: '', render: viewCravings, dated: false },
-  { id: 'auffuellen', label: 'Gezielt auffüllen', icon: '', render: viewReplenish, dated: false },
-  { id: 'lernen', label: 'Lernprogramm', icon: '', render: viewLearn, dated: false },
-  { id: 'ziele', label: 'Meine Ziele', icon: '', render: viewGoals, dated: true },
-  { id: 'beratung', label: 'Ernährungsberatung', icon: '', render: viewCounsel, dated: false },
+  { id: 'bericht', label: 'Bericht', icon: '', parent: 'profil', render: viewReport, dated: false },
+  { id: 'rezepte', label: 'Rezepte', icon: '', parent: 'ernaehrung', render: viewRecipes, dated: true },
+  { id: 'planung', label: 'Wochenplan', icon: '', parent: 'ernaehrung', render: viewPlanner, dated: false },
+  { id: 'garmin', label: 'Garmin-Dashboard', icon: '', parent: 'training', render: viewGarmin, dated: false },
+  { id: 'sos', label: 'Heisshunger-Notfall', icon: '', parent: 'heute', render: viewSos, dated: false },
+  { id: 'achtsam', label: 'Achtsamkeit', icon: '', parent: 'ernaehrung/coach', render: viewMindful, dated: false },
+  { id: 'lust', label: 'Lust auf ein bestimmtes Essen', icon: '', parent: 'ernaehrung/coach', render: viewLust, dated: false },
+  { id: 'intuitiv', label: 'Intuitives Essen', icon: '', parent: 'ernaehrung/coach', render: viewIntuitive, dated: false },
+  { id: 'gelueste', label: 'Gelüste und Mangel', icon: '', parent: 'ernaehrung/coach', render: viewCravings, dated: false },
+  { id: 'auffuellen', label: 'Gezielt auffüllen', icon: '', parent: 'ernaehrung/analyse', render: viewReplenish, dated: false },
+  { id: 'lernen', label: 'Lernprogramm', icon: '', parent: 'ernaehrung/coach', render: viewLearn, dated: false },
+  { id: 'ziele', label: 'Meine Ziele', icon: '', parent: 'ernaehrung/coach', render: viewGoals, dated: true },
+  { id: 'beratung', label: 'Ernährungsberatung', icon: '', parent: 'ernaehrung/coach', render: viewCounsel, dated: false },
 ];
 /** Frühere Adressen weiter unterstützen (Lesezeichen, Home-Bildschirm). */
 const ALIASES = /** @type {Record<string, string>} */ ({ gewicht: 'fortschritt' });
@@ -217,6 +217,8 @@ function render() {
   lastFocusId = active instanceof HTMLElement && active.id ? active.id : '';
   const scrollY = window.scrollY;
   const route = currentRoute();
+  /** Rückweg, nur auf Unterseiten */
+  const parent = 'parent' in route ? String(route.parent) : '';
   const today = toISODate();
   /** @type {Ctx} */
   const ctx = {
@@ -289,7 +291,11 @@ function render() {
     ...ROUTES.map((r) =>
       h(
         'a',
-        { href: `#${r.id}`, class: r === route ? 'tab active' : 'tab', 'aria-current': r === route ? 'page' : undefined },
+        {
+          href: `#${r.id}`,
+          class: r === route || parent.split('/')[0] === r.id ? 'tab active' : 'tab',
+          'aria-current': r === route ? 'page' : undefined,
+        },
         s('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'tab-icon' }, s('path', { d: r.icon })),
         h('span', {}, r.label),
       ),
@@ -413,7 +419,13 @@ function render() {
   for (const [id, v] of Object.entries(pendingDraft)) if (!dirty.has(id)) dirty.set(id, v);
   pendingDraft = {};
   submittedIds = new Set();
-  const main = h('main', { id: 'main', class: `view view-${route.id}`, tabindex: '-1' }, ...banners, route.render(ctx));
+  const main = h(
+    'main',
+    { id: 'main', class: `view view-${route.id}`, tabindex: '-1' },
+    ...banners,
+    parent ? backLink(parent) : null,
+    route.render(ctx),
+  );
   root.replaceChildren(header, main, nav);
   document.title = `${route.label} · Gesundheitscockpit`;
   for (const [id, value] of dirty) {
@@ -423,6 +435,32 @@ function render() {
 
   if (lastFocusId) document.getElementById(lastFocusId)?.focus({ preventScroll: true });
   window.scrollTo(0, scrollY);
+}
+
+/**
+ * Verlauf innerhalb der App. Als Home-Bildschirm-App hat das iPhone keine Zurück-Taste.
+ * @type {{ hash: string, y: number }[]}
+ */
+const trail = [{ hash: location.hash, y: 0 }];
+
+/** @param {string} parent */
+function backLink(parent) {
+  return h(
+    'a',
+    {
+      href: `#${parent}`,
+      class: 'back-link no-print',
+      id: 'page-back',
+      on: {
+        click: (e) => {
+          if (trail.length < 2) return;
+          e.preventDefault();
+          history.back();
+        },
+      },
+    },
+    '‹ Zurück',
+  );
 }
 
 /** @param {Ctx} ctx */
@@ -509,10 +547,18 @@ window.addEventListener(
   { passive: true },
 );
 
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 window.addEventListener('hashchange', () => {
+  // Zurück zur vorherigen Seite: dort weiterlesen, wo man war; sonst oben beginnen
+  const back = trail.length > 1 && trail[trail.length - 2].hash === location.hash;
+  if (back) trail.pop();
+  else {
+    trail[trail.length - 1].y = window.scrollY;
+    trail.push({ hash: location.hash, y: 0 });
+  }
   discardDirty = true;
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, trail[trail.length - 1].y);
   document.getElementById('main')?.focus({ preventScroll: true });
 });
 // Datumswechsel: Wer «heute» ansieht, landet nach Mitternacht (auch nach Tagen im

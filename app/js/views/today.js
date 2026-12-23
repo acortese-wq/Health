@@ -41,6 +41,8 @@ import {
 } from '../domain/fasting.js';
 import { addDays, isNum } from '../domain/util.js';
 import { programTodayCard } from './program.js';
+import { learnProgress } from '../domain/program.js';
+import { fold } from '../ui/fold.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
 
@@ -63,12 +65,21 @@ export function viewToday(ctx) {
     h(
       'div',
       { class: 'grid-2' },
-      weightCard(ctx, snap),
+      fold('weight', weightCard(ctx, snap), {
+        startOpen: true,
+        closedInfo: isNum(snap.day.weightKg) ? `${fmt(/** @type {number} */ (snap.day.weightKg), 1)} kg` : 'offen',
+      }),
       cycleCard(ctx, snap),
       fastingCard(ctx, snap),
-      waterCard(ctx, snap),
-      caffeineCard(ctx, snap),
-      recoveryCard(ctx, snap),
+      fold('water', waterCard(ctx, snap), {
+        startOpen: true,
+        closedInfo: `${fmt(fluidOf(snap.day)?.total ?? 0)} / ${fmt(snap.profile.waterTargetMl)} ml`,
+      }),
+      fold('caffeine', caffeineCard(ctx, snap), { startOpen: true, closedInfo: `${fmt(snap.caffeine.total)} mg` }),
+      fold('recovery', recoveryCard(ctx, snap), {
+        startOpen: true,
+        closedInfo: isNum(snap.day.steps) ? `${fmt(/** @type {number} */ (snap.day.steps))} Schritte` : 'offen',
+      }),
     ),
     reviewCard(ctx),
   );
@@ -92,28 +103,48 @@ export function viewNutrition(ctx) {
           rhythmCard(ctx, snap),
         ]
       : tab.id === 'coach'
-        ? [
-            h(
-              'div',
-              { class: 'btn-row' },
-              sosButton('coach-sos'),
-              h('a', { href: '#achtsam', class: 'btn', id: 'coach-mind' }, 'Achtsamkeitsübungen'),
-              h('a', { href: '#lust', class: 'btn', id: 'coach-lust' }, 'Lust auf Bestimmtes'),
-              h('a', { href: '#intuitiv', class: 'btn', id: 'coach-intuitiv' }, 'Intuitives Essen'),
-              h('a', { href: '#gelueste', class: 'btn', id: 'coach-gelueste' }, 'Gelüste und Mangel'),
-              h('a', { href: '#auffuellen', class: 'btn', id: 'coach-fill' }, 'Nährstoffe gezielt auffüllen'),
-              h('a', { href: '#lernen', class: 'btn', id: 'coach-learn' }, 'Lernprogramm'),
-              h('a', { href: '#ziele', class: 'btn', id: 'coach-goals' }, 'Meine Ziele'),
-              h('a', { href: '#beratung', class: 'btn', id: 'coach-counsel' }, 'Ernährungsberatung'),
-            ),
-            journalCard(ctx),
-            behaviorCard(ctx, snap),
-            emotionalCard(ctx),
-          ]
+        ? [coachMenu(ctx), journalCard(ctx), behaviorCard(ctx, snap), emotionalCard(ctx)]
         : tab.id === 'praeparate'
           ? [supplementCard(ctx, snap)]
           : [...nutritionCard(ctx, snap), suggestCard(ctx, snap)];
   return h('div', { class: 'stack' }, h('h1', { class: 'sr-only' }, `Ernährung: ${tab.label}`), nutritionNav(ctx, tab.id), body);
+}
+
+/**
+ * Übersicht der Coach-Bereiche, nach Anlass geordnet: jetzt Hilfe, verstehen, dranbleiben.
+ * @param {Ctx} ctx
+ */
+function coachMenu(ctx) {
+  const learn = learnProgress(ctx.state.learn);
+  const goals = ctx.state.goals.filter((g) => !g.archived).length;
+  /** @param {string} title @param {[id: string, href: string, label: string, sub: string][]} items */
+  const group = (title, items) => [
+    h('h2', { class: 'eyebrow' }, title),
+    h(
+      'ul',
+      { class: 'menu-grid' },
+      ...items.map(([id, href, label, sub]) =>
+        h('li', {}, h('a', { href, id, class: 'menu-tile' }, h('strong', {}, label), h('span', { class: 'small muted' }, sub))),
+      ),
+    ),
+  ];
+  return h(
+    'nav',
+    { class: 'coach-menu stack-sm', id: 'coach-menu', 'aria-label': 'Coach-Bereiche' },
+    sosButton('coach-sos'),
+    ...group('Lust und Hunger', [
+      ['coach-lust', '#lust', 'Lust auf Bestimmtes', 'Der Kuchen im Kühlschrank'],
+      ['coach-mind', '#achtsam', 'Achtsamkeit', 'Übungen mit Anleitung'],
+      ['coach-gelueste', '#gelueste', 'Gelüste und Mangel', 'Was belegt ist'],
+      ['coach-intuitiv', '#intuitiv', 'Intuitives Essen', 'Hunger und Sättigung'],
+    ]),
+    ...group('Lernen und dranbleiben', [
+      ['coach-learn', '#lernen', 'Lernprogramm', `${learn.done} von ${learn.total} Lektionen`],
+      ['coach-goals', '#ziele', 'Meine Ziele', goals ? `${goals} aktiv` : 'Eigene Ziele setzen'],
+      ['coach-fill', '#auffuellen', 'Gezielt auffüllen', 'Nährstoffe und Rezepte'],
+      ['coach-counsel', '#beratung', 'Ernährungsberatung', 'Kosten, Fragen, Bericht'],
+    ]),
+  );
 }
 
 /**
@@ -315,7 +346,7 @@ function summary(ctx, snap) {
     ),
     h(
       'section',
-      { class: 'summary summary-small', 'aria-label': 'Aktivität und Erholung' },
+      { class: 'summary summary-small', 'aria-label': 'Aktivität und Erholung im Überblick' },
       stat(
         'Gewicht heute',
         isNum(d.weightKg) ? fmt(/** @type {number} */ (d.weightKg), 1) : '–',
@@ -345,7 +376,7 @@ function summary(ctx, snap) {
         isNum(d.waterMl) && /** @type {number} */ (d.waterMl) >= p.waterTargetMl ? 'pos' : '',
       ),
     ),
-    macroCard(snap),
+    fold('macros', macroCard(snap), { startOpen: true, closedInfo: `${fmt(snap.kcal)} / ${fmt(snap.kcalTarget)} kcal` }),
   );
 }
 
@@ -447,6 +478,8 @@ function quickActions(ctx) {
     }, '+250 ml Wasser');
   const jump = (/** @type {string} */ id) => () => {
     const el = document.getElementById(id);
+    const folded = el?.closest('details');
+    if (folded) folded.open = true;
     el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     el?.focus({ preventScroll: true });
   };
