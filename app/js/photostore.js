@@ -2,12 +2,17 @@
 // Kleine Vorschaubilder von Mahlzeit-Fotos fürs Tagebuch. Liegen nur auf diesem Gerät in
 // IndexedDB (nicht im localStorage, nicht im Backup, nie an die KI) und werden nach
 // KEEP_DAYS Tagen oder mit dem Eintrag gelöscht.
+// Dazu die Warteschlange: Fotos, deren Auswertung noch aussteht (z. B. weil das WLAN den
+// KI-Dienst sperrt oder iOS die App beendet hat). Auch sie bleiben nur auf diesem Gerät.
 
 const DB_NAME = 'gesundheitscockpit-fotos';
 const STORE = 'thumbs';
+const QUEUE = 'queue';
 /** Aufbewahrung der Vorschaubilder in Tagen. */
 export const KEEP_DAYS = 60;
 const THUMB_EDGE = 240;
+/** Nicht ausgewertete Fotos werden nach so vielen Tagen gelöscht. */
+export const QUEUE_DAYS = 30;
 
 /** @type {Promise<IDBDatabase> | null} */
 let dbPromise = null;
@@ -17,10 +22,22 @@ const cache = new Map();
 function open() {
   if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB fehlt'));
   dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      for (const name of [STORE, QUEUE]) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name);
+    };
+    req.onsuccess = () => {
+      // Ein anderes Fenster mit neuerer Version darf die Datenbank umbauen
+      req.result.onversionchange = () => {
+        req.result.close();
+        dbPromise = null;
+      };
+      resolve(req.result);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error);
+    };
   });
   return dbPromise;
 }
@@ -29,12 +46,13 @@ function open() {
  * @template T
  * @param {IDBTransactionMode} mode
  * @param {(s: IDBObjectStore) => IDBRequest<T>} fn
+ * @param {string} [store]
  * @returns {Promise<T>}
  */
-async function tx(mode, fn) {
+async function tx(mode, fn, store = STORE) {
   const db = await open();
   return new Promise((resolve, reject) => {
-    const req = fn(db.transaction(STORE, mode).objectStore(STORE));
+    const req = fn(db.transaction(store, mode).objectStore(store));
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
@@ -131,4 +149,83 @@ export async function prunePhotos(keepIds, oldest) {
   } catch {
     // ohne IndexedDB gibt es nichts aufzuräumen
   }
+}
+
+/**
+ * Foto, dessen Auswertung aussteht. Gespeichert wird der reine Bildinhalt statt eines Blobs,
+ * weil ältere iOS-Versionen Blobs in IndexedDB nicht zuverlässig ablegen.
+ * @typedef {{ id: string, date: string, time: string, hint: string, savedAt: number }} WaitingInfo
+ * @typedef {WaitingInfo & { url: string, blob: Blob }} Waiting
+ */
+
+/** Wartende Fotos im Arbeitsspeicher, älteste zuerst (für die Anzeige ohne Warten). @type {Waiting[]} */
+let waiting = [];
+/** Erledigte Fotos: Ein noch laufendes Sichern darf sie nicht zurückbringen. @type {Set<string>} */
+const done = new Set();
+
+/** @returns {readonly Waiting[]} */
+export function waitingPhotos() {
+  return waiting;
+}
+
+/**
+ * Warteschlange beim Start laden und Altes löschen.
+ * @param {string} oldest JJJJ-MM-TT; ältere Fotos werden gelöscht
+ * @returns {Promise<number>} Anzahl wartender Fotos
+ */
+export async function loadWaiting(oldest) {
+  try {
+    const all = /** @type {(WaitingInfo & { data: ArrayBuffer })[]} */ (await tx('readonly', (s) => s.getAll(), QUEUE));
+    for (const w of all.filter((x) => x.date < oldest)) await tx('readwrite', (s) => s.delete(w.id), QUEUE);
+    for (const w of waiting) URL.revokeObjectURL(w.url);
+    waiting = all
+      .filter((w) => w.date >= oldest)
+      .sort((a, b) => a.savedAt - b.savedAt)
+      .map(({ data, ...info }) => {
+        const blob = new Blob([data], { type: 'image/jpeg' });
+        return { ...info, blob, url: URL.createObjectURL(blob) };
+      });
+  } catch {
+    // ohne IndexedDB (z. B. privater Modus) gibt es keine Warteschlange
+  }
+  return waiting.length;
+}
+
+/**
+ * Foto sichern, bevor es ausgewertet wird (oder Angaben zu einem gesicherten Foto ändern).
+ * @param {WaitingInfo & { blob: Blob }} w
+ * @returns {Promise<boolean>} false, wenn der Browser nicht speichern kann
+ */
+export async function keepWaiting(w) {
+  try {
+    const { id, date, time, hint, savedAt, blob } = w;
+    const info = { id, date, time, hint, savedAt };
+    const data = await blob.arrayBuffer();
+    if (done.has(w.id)) return false;
+    await tx('readwrite', (s) => s.put({ ...info, data }, w.id), QUEUE);
+    if (done.has(w.id)) return (await dropWaiting(w.id), false);
+    const old = waiting.find((x) => x.id === w.id);
+    if (old) Object.assign(old, info);
+    else waiting = [...waiting, { ...info, blob, url: URL.createObjectURL(blob) }];
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Foto ist erledigt (übernommen oder verworfen). @param {string} id */
+export async function dropWaiting(id) {
+  done.add(id);
+  const w = waiting.find((x) => x.id === id);
+  waiting = waiting.filter((x) => x.id !== id);
+  // Erst nach dem Neuzeichnen freigeben, sonst blitzt ein kaputtes Bild auf
+  if (w) window.setTimeout(() => URL.revokeObjectURL(w.url), 1000);
+  await tx('readwrite', (s) => s.delete(id), QUEUE).catch(() => undefined);
+}
+
+/** Alle Bilder auf diesem Gerät löschen («Alle Daten löschen»). */
+export async function clearPhotos() {
+  for (const id of waiting.map((w) => w.id)) await dropWaiting(id);
+  await tx('readwrite', (s) => s.clear()).catch(() => undefined);
+  cache.clear();
 }

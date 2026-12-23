@@ -7,6 +7,7 @@ import { demoState } from '../demo.js';
 import { isISODate } from '../domain/util.js';
 import { FASTING_OPTIONS, FASTING_CAUTION } from '../domain/fasting.js';
 import { CYCLE_OPTIONS } from '../domain/cycle.js';
+import { clearPhotos } from '../photostore.js';
 import { getAiSettings, saveAiSettings, listModels, PROVIDERS } from '../vision.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
@@ -620,6 +621,7 @@ function dataCard(ctx) {
                 on: {
                   click: () => {
                     confirmDelete = false;
+                    if (!ctx.state.demo) clearPhotos();
                     ctx.replace(emptyState(), 'Alle Daten gelöscht');
                   },
                 },
@@ -691,7 +693,7 @@ function visionCard(ctx) {
       h(
         'li',
         {},
-        'Das Foto wird verkleinert und direkt von diesem Gerät an den gewählten Anbieter gesendet, ohne Zwischenserver. Für den Tipp gehen zusätzlich dein restliches Tagesziel, die heute erfassten Mahlzeiten (Name und Uhrzeit), offene Gruppen der Lebensmittelpyramide und Nährstofflücken mit, aber kein Name, kein Gewicht und keine Zyklusdaten.',
+        'Das Foto wird verkleinert und direkt von diesem Gerät an den gewählten Anbieter gesendet, ohne Zwischenserver. Fotos, die noch auf die Auswertung warten, liegen nur auf diesem Gerät. Für den Tipp gehen zusätzlich dein restliches Tagesziel, die heute erfassten Mahlzeiten (Name und Uhrzeit), offene Gruppen der Lebensmittelpyramide und Nährstofflücken mit, aber kein Name, kein Gewicht und keine Zyklusdaten.',
       ),
       h('li', {}, 'Schlüssel bleiben nur auf diesem Gerät gespeichert und sind nie Teil eines Backups.'),
       h('li', {}, 'Setze beim Anbieter ein Ausgabenlimit für den Schlüssel, zum Beispiel 5 USD pro Monat.'),

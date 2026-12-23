@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "check": "npm run format:check && npm run typecheck && npm test",
     "vendor": "node scripts/vendor-sdk.mjs",
-    "foods": "node scripts/build-foods.mjs"
+    "foods": "node scripts/build-foods.mjs",
+    "sw": "node scripts/sw-build.mjs"
   },
   "engines": {
     "node": ">=20"

@@ -2,7 +2,7 @@
 // KI-Erfassung: Mahlzeit fotografieren, beschreiben oder Packung scannen (Nährwerttabelle /
 // Barcode) → prüfen, Mengen anpassen → übernehmen.
 
-import { h, badge, fmt, num, str, nowTime } from '../ui/dom.js';
+import { h, badge, fmt, fmtDate, num, str, nowTime } from '../ui/dom.js';
 import { uid, addFood } from '../store.js';
 import {
   totals,
@@ -16,11 +16,21 @@ import {
 } from '../domain/foodvision.js';
 import { scaleMicros, searchFoods } from '../domain/micros.js';
 import { FOODS } from '../data/foods.js';
-import { savePhoto, prunePhotos, KEEP_DAYS } from '../photostore.js';
+import { savePhoto, prunePhotos, KEEP_DAYS, QUEUE_DAYS, waitingPhotos, keepWaiting, dropWaiting } from '../photostore.js';
 import { addDays } from '../domain/util.js';
-import { activeProvider, analyzeMeal, detectBarcode, lookupBarcode, prepareImage, readLabel, PROVIDERS } from '../vision.js';
+import {
+  activeProvider,
+  analyzeMeal,
+  blobToBase64,
+  detectBarcode,
+  isConnectionError,
+  lookupBarcode,
+  prepareImage,
+  readLabel,
+  PROVIDERS,
+} from '../vision.js';
 import { pyramidTipsFor, pyramidTipList, dayContextFor } from './nutrients.js';
-import { captureTime } from '../ui/slot.js';
+import { activeSlot, captureTime, setSlot } from '../ui/slot.js';
 
 /** @typedef {import('../app.js').Ctx} Ctx */
 /** @typedef {import('../domain/foodvision.js').MealEstimate} MealEstimate */
@@ -50,6 +60,7 @@ const MODES = /** @type {const} */ ([
  *   result: MealEstimate | null, excluded: Set<number>, factor: number,
  *   product: Product | null, productGrams: number, barcode: string,
  *   controller: AbortController | null, date: string, loadingText: string, blob: Blob | null, addQuery: string,
+ *   offline: boolean, photoId: string, photoTime: string, kept: boolean, resumed: boolean,
  * }}
  */
 const st = {
@@ -71,7 +82,18 @@ const st = {
   loadingText: '',
   blob: null,
   addQuery: '',
+  /** Letzter Versuch an der Verbindung gescheitert */
+  offline: false,
+  /** Kennung und Aufnahmezeit des gesicherten Fotos (Warteschlange) */
+  photoId: '',
+  photoTime: '',
+  kept: false,
+  /** Foto stammt aus der Warteschlange */
+  resumed: false,
 };
+
+/** Wartendes Foto, das beim nächsten Zeichnen (mit dem richtigen Tag) ausgewertet wird. */
+let resumeId = '';
 
 /** Alte Vorschaubilder einmal pro Sitzung aufräumen. */
 let pruned = false;
@@ -99,7 +121,31 @@ function reset(keepMode = true) {
     loadingText: '',
     blob: null,
     addQuery: '',
+    offline: false,
+    photoId: '',
+    photoTime: '',
+    kept: false,
+    resumed: false,
   });
+}
+
+/** Vorgang bewusst beenden: Auch das gesicherte Foto wird gelöscht. */
+function discard() {
+  if (st.photoId) dropWaiting(st.photoId);
+  reset();
+}
+
+/**
+ * Bildschirm während der Auswertung anlassen: Sperrt er sich, kappt iOS die Verbindung.
+ * @returns {Promise<() => void>}
+ */
+async function keepAwake() {
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    return () => void lock.release().catch(() => undefined);
+  } catch {
+    return () => undefined; // nicht unterstützt oder Stromsparmodus
+  }
 }
 
 /** @param {Ctx} ctx */
@@ -114,17 +160,150 @@ const redraw = (ctx) => ctx.go('ernaehrung');
 async function run(ctx, loadingText, job) {
   st.controller?.abort();
   const controller = new AbortController();
-  Object.assign(st, { status: 'loading', error: '', loadingText, controller, date: ctx.date });
+  Object.assign(st, { status: 'loading', error: '', offline: false, loadingText, controller, date: ctx.date });
   redraw(ctx);
+  const awake = keepAwake();
   try {
     await job(controller.signal);
     if (controller.signal.aborted) return;
     Object.assign(st, { status: 'done', controller: null });
   } catch (err) {
     if (controller.signal.aborted) return;
-    Object.assign(st, { status: 'error', error: err instanceof Error ? err.message : String(err), controller: null });
+    Object.assign(st, {
+      status: 'error',
+      error: err instanceof Error ? err.message : String(err),
+      offline: isConnectionError(err),
+      controller: null,
+    });
+  } finally {
+    awake.then((release) => release());
   }
   redraw(ctx);
+}
+
+/** Verbindung riss ab, der zweite Versuch läuft: anzeigen, damit die Wartezeit erklärbar ist. @param {Ctx} ctx */
+function retrying(ctx) {
+  st.loadingText = 'Verbindung unterbrochen. Zweiter Versuch …';
+  redraw(ctx);
+}
+
+/**
+ * Neues Mahlzeit-Foto sichern, bevor es verschickt wird: Scheitert die Auswertung oder beendet
+ * iOS die App, geht es nicht verloren.
+ * @param {Ctx} ctx
+ * @param {Blob} blob
+ */
+async function keepPhoto(ctx, blob) {
+  if (ctx.showcase.active) return;
+  const id = uid();
+  Object.assign(st, { photoId: id, photoTime: captureTime(ctx), kept: false });
+  const ok = await keepWaiting({ id, date: ctx.date, time: st.photoTime, hint: st.hint, savedAt: Date.now(), blob });
+  if (st.photoId === id) st.kept = ok;
+}
+
+/**
+ * Wartendes Foto auswerten: zuerst zum Tag der Aufnahme wechseln, dann startet photoBlock.
+ * @param {Ctx} ctx
+ * @param {import('../photostore.js').Waiting} w
+ */
+function resume(ctx, w) {
+  reset();
+  setSlot('', '');
+  st.mode = 'foto';
+  resumeId = w.id;
+  if (ctx.date !== w.date) ctx.setDate(w.date);
+  ctx.go('ernaehrung/erfassen');
+}
+
+/**
+ * @param {Ctx} ctx
+ * @param {NonNullable<Ctx['snap']>} snap
+ * @param {import('../photostore.js').Waiting} w
+ */
+async function startWaiting(ctx, snap, w) {
+  reset();
+  Object.assign(st, {
+    mode: 'foto',
+    date: ctx.date,
+    blob: w.blob,
+    previewUrl: URL.createObjectURL(w.blob),
+    hint: w.hint,
+    photoId: w.id,
+    photoTime: w.time,
+    kept: true,
+    resumed: true,
+  });
+  if (!activeProvider()) {
+    Object.assign(st, { status: 'error', error: 'noKey' });
+    return redraw(ctx);
+  }
+  st.status = 'loading';
+  st.base64 = await blobToBase64(w.blob);
+  if (st.photoId === w.id) await estimate(ctx, snap);
+}
+
+/**
+ * Fotos, deren Auswertung noch aussteht. Auf «Heute» als Karte, beim Erfassen als Liste.
+ * @param {Ctx} ctx
+ * @param {boolean} [card]
+ */
+export function waitingList(ctx, card = false) {
+  if (ctx.showcase.active) return null;
+  // Das gerade bearbeitete Foto nicht doppelt zeigen; auf «Heute» zählt ein gescheitertes mit.
+  const busy = card && st.status === 'error' ? '' : st.photoId;
+  const list = waitingPhotos().filter((w) => w.id !== busy);
+  if (!list.length) return null;
+  const title = list.length === 1 ? '1 Foto wartet auf die Auswertung' : `${list.length} Fotos warten auf die Auswertung`;
+  const items = h(
+    'ul',
+    { class: 'waiting-list' },
+    ...list.map((w) => {
+      const when = `${w.date === ctx.today ? 'Heute' : fmtDate(w.date, 'dm')}, ${w.time}`;
+      return h(
+        'li',
+        {},
+        h('img', { src: w.url, alt: '', class: 'waiting-thumb' }),
+        h('span', { class: 'waiting-text' }, when, w.hint ? h('small', { class: 'muted' }, w.hint) : null),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn',
+            id: `waiting-go-${w.id}`,
+            'aria-label': `Foto auswerten (${when})`,
+            on: { click: () => resume(ctx, w) },
+          },
+          'Auswerten',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'icon-btn',
+            id: `waiting-del-${w.id}`,
+            'aria-label': `Foto löschen (${when})`,
+            on: {
+              click: () => {
+                if (st.photoId === w.id) reset();
+                dropWaiting(w.id);
+                ctx.toast('Foto gelöscht');
+                ctx.go(card ? 'heute' : 'ernaehrung');
+              },
+            },
+          },
+          '×',
+        ),
+      );
+    }),
+  );
+  return card
+    ? h(
+        'section',
+        { class: 'card stack-sm', id: 'photo-waiting', 'aria-labelledby': 'waiting-h' },
+        h('h2', { id: 'waiting-h' }, title),
+        items,
+      )
+    : h('div', { class: 'stack-sm', id: 'photo-waiting' }, h('h3', { class: 'eyebrow' }, title), items);
 }
 
 /**
@@ -132,6 +311,9 @@ async function run(ctx, loadingText, job) {
  * @param {NonNullable<Ctx['snap']>} snap
  */
 function estimate(ctx, snap) {
+  // Ergänzung beim gesicherten Foto nachführen
+  const kept = waitingPhotos().find((w) => w.id === st.photoId);
+  if (kept && kept.hint !== st.hint) keepWaiting({ ...kept, hint: st.hint });
   return run(ctx, st.mode === 'text' ? 'Schätze die Mahlzeit …' : 'Analysiere Foto …', async (signal) => {
     const result = await analyzeMeal({
       imageBase64: st.mode === 'foto' ? st.base64 : undefined,
@@ -141,6 +323,7 @@ function estimate(ctx, snap) {
       proteinLeft: snap.protein.grams - snap.proteinG,
       dayContext: dayContextFor(ctx, snap),
       signal,
+      onRetry: () => retrying(ctx),
     });
     Object.assign(st, { result, excluded: new Set(), factor: 1 });
   });
@@ -160,7 +343,7 @@ function scanPackage(ctx, blob) {
     let product = barcode ? await lookupBarcode(barcode, signal).catch(() => null) : null;
     // 2. Sonst liest die KI Nährwerttabelle und Barcode-Ziffern vom Foto.
     if (!product && activeProvider()) {
-      const label = await readLabel({ imageBase64: st.base64, signal });
+      const label = await readLabel({ imageBase64: st.base64, signal, onRetry: () => retrying(ctx) });
       if (label.readable) product = label.product;
       if (!barcode && label.product.barcode) {
         barcode = label.product.barcode;
@@ -212,13 +395,16 @@ function save(ctx, e) {
   let addedId = '';
   const nutrients = { carbs: v.carbs, fat: v.fat, sugar: v.sugar, satFat: v.satFat, fiber: v.fiber, salt: v.salt };
   const micros = v.micros && Object.keys(v.micros).length ? { micros: v.micros, microSrc: v.microSrc ?? 'ki' } : {};
-  reset();
-  ctx.commit((s) => {
+  // Es gilt die gewählte Mahlzeit, sonst der Zeitpunkt der Aufnahme, nicht der der Auswertung
+  const time = activeSlot(date)?.time ?? (st.photoTime || captureTime({ date, today: ctx.today }));
+  const wait = waitingPhotos().find((w) => w.id === st.photoId);
+  discard();
+  const ok = ctx.commit((s) => {
     const added = addFood(s, date, {
       name: e.name,
       kcal: Math.round(v.kcal),
       protein: Math.round(v.protein),
-      time: captureTime({ date, today: ctx.today }),
+      time,
       ...nutrients,
       ...micros,
       ...(v.groups && Object.keys(v.groups).length ? { groups: v.groups } : {}),
@@ -235,6 +421,8 @@ function save(ctx, e) {
       ];
     return true;
   }, `${e.name} erfasst`);
+  // Speicher voll: Der Eintrag ist nicht gesichert, also das Foto behalten
+  if (!ok && wait) keepWaiting({ ...wait, id: uid() });
   if (photo && addedId) savePhoto(addedId, photo, date).then((ok) => ok && redraw(ctx));
 }
 
@@ -245,40 +433,64 @@ function save(ctx, e) {
 export function photoBlock(ctx, snap) {
   // Ein Ergebnis gehört zum Tag, an dem es erstellt wurde.
   if (st.status !== 'idle' && st.date && st.date !== ctx.date) reset();
+  const next = resumeId ? waitingPhotos().find((w) => w.id === resumeId) : null;
+  if (next && next.date === ctx.date) {
+    resumeId = '';
+    window.setTimeout(() => startWaiting(ctx, snap, next), 0);
+  }
   if (!pruned && !ctx.showcase.active) {
     pruned = true;
     const ids = new Set(Object.values(ctx.state.days).flatMap((d) => (d.food ?? []).filter((f) => f.source === 'foto').map((f) => f.id)));
     window.setTimeout(() => prunePhotos(ids, addDays(ctx.today, -KEEP_DAYS)), 2000);
   }
 
-  const fileInput = h('input', {
-    type: 'file',
-    id: 'photo-input',
-    accept: 'image/*',
-    capture: 'environment',
-    class: 'sr-only',
-    on: {
-      change: async (e) => {
-        const el = /** @type {HTMLInputElement} */ (e.target);
-        const file = el.files?.[0];
-        el.value = '';
-        if (!file) return;
-        try {
-          const img = await prepareImage(file);
-          if (st.previewUrl) URL.revokeObjectURL(st.previewUrl);
-          Object.assign(st, { previewUrl: img.previewUrl, base64: img.base64, blob: img.blob, result: null, product: null });
-          if (st.mode === 'packung') await scanPackage(ctx, img.blob);
-          else if (!activeProvider()) {
-            Object.assign(st, { status: 'error', error: 'noKey' });
-            redraw(ctx);
-          } else await estimate(ctx, snap);
-        } catch (err) {
-          Object.assign(st, { status: 'error', error: err instanceof Error ? err.message : String(err) });
-          redraw(ctx);
-        }
-      },
-    },
-  });
+  /** @param {Event} e */
+  const picked = async (e) => {
+    const el = /** @type {HTMLInputElement} */ (e.target);
+    const file = el.files?.[0];
+    el.value = '';
+    if (!file) return;
+    try {
+      const img = await prepareImage(file);
+      // Ein geprüftes Foto wird ersetzt; eines, das noch auf die Auswertung wartet, bleibt gesichert
+      if (st.status === 'done') discard();
+      else if (st.status === 'error') reset();
+      if (st.previewUrl) URL.revokeObjectURL(st.previewUrl);
+      Object.assign(st, { previewUrl: img.previewUrl, base64: img.base64, blob: img.blob, result: null, product: null });
+      if (st.mode === 'packung') return await scanPackage(ctx, img.blob);
+      const kept = keepPhoto(ctx, img.blob);
+      if (!activeProvider()) {
+        await kept;
+        Object.assign(st, { status: 'error', error: 'noKey', date: ctx.date });
+        redraw(ctx);
+      } else await estimate(ctx, snap);
+    } catch (err) {
+      Object.assign(st, { status: 'error', error: err instanceof Error ? err.message : String(err) });
+      redraw(ctx);
+    }
+  };
+  // Zwei Felder: Mit «capture» öffnet das iPhone direkt die Kamera, ohne die Fotomediathek.
+  const fileInput = [
+    h('input', {
+      type: 'file',
+      id: 'photo-input',
+      accept: 'image/*',
+      capture: 'environment',
+      class: 'sr-only',
+      tabindex: '-1',
+      'aria-label': 'Foto aufnehmen',
+      on: { change: picked },
+    }),
+    h('input', {
+      type: 'file',
+      id: 'photo-library',
+      accept: 'image/*',
+      class: 'sr-only',
+      tabindex: '-1',
+      'aria-label': 'Foto auswählen',
+      on: { change: picked },
+    }),
+  ];
 
   const modeTabs = h(
     'div',
@@ -307,7 +519,10 @@ export function photoBlock(ctx, snap) {
     'div',
     { class: `photo ${st.status === 'idle' ? '' : 'photo-active'}`, 'aria-live': 'polite' },
     h('div', { class: 'capture-head' }, h('span', { class: 'eyebrow' }, 'Erfassen mit KI'), modeTabs),
-    fileInput,
+    ...fileInput,
+    st.resumed && st.status !== 'idle'
+      ? h('p', { class: 'small muted', id: 'photo-resumed' }, `Foto vom ${fmtDate(ctx.date, 'long')}, ${st.photoTime}`)
+      : null,
     st.status === 'idle' ? idleBody(ctx, snap) : null,
     st.status === 'loading' ? loadingBody() : null,
     st.status === 'error' ? errorBody(ctx, snap) : null,
@@ -352,7 +567,7 @@ function idleBody(ctx, snap) {
     return h(
       'div',
       { class: 'stack-sm' },
-      trigger('Packung fotografieren'),
+      photoButtons('Packung fotografieren'),
       h(
         'p',
         { class: 'hint' },
@@ -384,23 +599,39 @@ function idleBody(ctx, snap) {
   return h(
     'div',
     { class: 'stack-sm' },
-    trigger('Mahlzeit fotografieren'),
+    photoButtons('Mahlzeit fotografieren'),
+    waitingList(ctx),
     h('p', { class: 'hint' }, 'Die KI erkennt das Gericht und schätzt Kalorien und Nährwerte. Du prüfst alles, bevor es gespeichert wird.'),
   );
 }
 
-/** @param {string} label */
-function trigger(label) {
+/** Kamera oder vorhandenes Bild. @param {string} label */
+function photoButtons(label) {
+  return h('div', { class: 'btn-row' }, trigger(label), trigger('Aus Fotos wählen', 'photo-library'));
+}
+
+/**
+ * @param {string} label
+ * @param {'photo-input' | 'photo-library'} [input]
+ */
+function trigger(label, input = 'photo-input') {
+  const camera = input === 'photo-input';
   const t = h(
     'label',
-    { for: 'photo-input', class: 'btn photo-btn', id: 'photo-trigger', role: 'button', tabindex: '0' },
-    cameraIcon(),
+    {
+      for: input,
+      class: camera ? 'btn photo-btn' : 'btn',
+      id: camera ? 'photo-trigger' : 'photo-library-trigger',
+      role: 'button',
+      tabindex: '0',
+    },
+    camera ? cameraIcon() : null,
     label,
   );
   t.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      document.getElementById('photo-input')?.click();
+      document.getElementById(input)?.click();
     }
   });
   return t;
@@ -411,7 +642,12 @@ function loadingBody() {
     'div',
     { class: 'photo-head' },
     st.previewUrl ? h('img', { src: st.previewUrl, alt: 'Foto', class: 'photo-thumb' }) : null,
-    h('div', { class: 'photo-meta' }, h('strong', {}, st.loadingText), h('span', { class: 'hint' }, 'Das dauert meist 10–30 Sekunden.')),
+    h(
+      'div',
+      { class: 'photo-meta' },
+      h('strong', {}, st.loadingText),
+      h('span', { class: 'hint' }, 'Das dauert meist 10–30 Sekunden. Bitte so lange in der App bleiben.'),
+    ),
   );
 }
 
@@ -430,6 +666,13 @@ function errorBody(ctx, snap) {
         { class: 'small', id: 'photo-error' },
         'Für Foto und Beschreibung braucht es einen API-Schlüssel von Anthropic (Claude) oder OpenAI (GPT). Barcodes funktionieren auch ohne.',
       ),
+      st.kept
+        ? h(
+            'span',
+            { class: 'small', id: 'photo-kept' },
+            'Das Foto ist gesichert. Du kannst es auswerten, sobald der Schlüssel hinterlegt ist.',
+          )
+        : null,
       h('a', { href: '#profil', class: 'btn primary' }, 'Schlüssel hinterlegen'),
     );
   }
@@ -442,20 +685,56 @@ function errorBody(ctx, snap) {
       { class: 'photo-meta' },
       h('strong', {}, 'Keine Schätzung möglich'),
       h('span', { class: 'small', id: 'photo-error' }, st.error),
-      canRetry()
+      st.kept
         ? h(
-            'button',
-            { type: 'button', class: 'btn primary', id: 'photo-again', on: { click: () => estimate(ctx, snap) } },
-            'Erneut versuchen',
+            'span',
+            { class: 'small', id: 'photo-kept' },
+            `Das Foto ist gesichert (nur auf diesem Gerät, ${QUEUE_DAYS} Tage). Du kannst es später auswerten, zum Beispiel in einem anderen Netz.`,
           )
         : null,
+      h(
+        'div',
+        { class: 'btn-row' },
+        canRetry()
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn primary',
+                id: 'photo-again',
+                on: { click: () => (st.mode === 'packung' && st.blob ? scanPackage(ctx, st.blob) : estimate(ctx, snap)) },
+              },
+              'Erneut versuchen',
+            )
+          : null,
+        st.kept
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn',
+                id: 'photo-later',
+                on: {
+                  click: () => {
+                    reset();
+                    redraw(ctx);
+                    ctx.toast('Foto gesichert. Du findest es hier und auf «Heute».');
+                  },
+                },
+              },
+              'Später auswerten',
+            )
+          : null,
+      ),
     ),
   );
 }
 
 /** Dasselbe Foto bzw. dieselbe Beschreibung nochmals schicken, ohne neu zu fotografieren. */
 function canRetry() {
-  if (!activeProvider() || st.mode === 'packung') return false;
+  if (!activeProvider()) return false;
+  // Unlesbare Packung: Dasselbe Bild hilft nicht weiter, nur bei Verbindungsfehlern wiederholen
+  if (st.mode === 'packung') return st.offline && Boolean(st.blob);
   return st.mode === 'text' ? st.description.length >= 3 : Boolean(st.base64);
 }
 
@@ -984,7 +1263,7 @@ function actions(ctx) {
         id: 'photo-cancel',
         on: {
           click: () => {
-            reset();
+            discard();
             redraw(ctx);
           },
         },

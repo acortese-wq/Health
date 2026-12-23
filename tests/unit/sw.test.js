@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assetHash, currentBuild } from '../../scripts/sw-build.mjs';
 
 const appDir = fileURLToPath(new URL('../../app/', import.meta.url));
 
@@ -27,4 +28,9 @@ test('Service Worker cached alle App-Dateien (Offline-Vollständigkeit)', async 
   assert.deepEqual(missing, [], `Nicht im Cache: ${missing.join(', ')}`);
   const stale = [...listed].filter((f) => !files.includes(f));
   assert.deepEqual(stale, [], `Im Cache, aber nicht vorhanden: ${stale.join(', ')}`);
+});
+
+test('Prüfsumme in sw.js ist aktuell (sonst erhielten installierte Apps die Änderung nicht)', async () => {
+  const sw = await readFile(join(appDir, 'sw.js'), 'utf8');
+  assert.equal(currentBuild(sw), await assetHash(sw), 'App-Dateien geändert: bitte «npm run sw» ausführen');
 });

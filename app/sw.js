@@ -1,7 +1,14 @@
 // Service Worker: App-Schale offline verfügbar machen. Gesundheitsdaten liegen im
 // localStorage und werden hier nicht berührt.
-const VERSION = 'v3.25.0';
-const CACHE = `cockpit-${VERSION}`;
+//
+// Die App startet immer aus dem Cache: sofort, auch bei schwachem oder hängendem Netz.
+// Aktualisiert wird als Ganzes: Der Browser prüft sw.js bei jedem Öffnen; hat sich etwas
+// geändert, lädt die neue Version alle Dateien in einen eigenen Cache und übernimmt erst,
+// wenn alles da ist. So laufen nie Dateien verschiedener Versionen zusammen.
+const VERSION = 'v3.26.0';
+// Prüfsumme aller App-Dateien, geschrieben von «npm run sw» (ein Unit-Test wacht darüber).
+const BUILD = 'f46f133f0d06';
+const CACHE = `cockpit-${VERSION}-${BUILD}`;
 const ASSETS = [
   './',
   './index.html',
@@ -109,7 +116,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(ASSETS))
+      // «reload»: am HTTP-Cache vorbei, sonst könnten alte Dateien in die neue Version geraten
+      .then((c) => c.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -123,21 +131,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Netzwerk zuerst für eigene Dateien (Updates kommen sofort an), Cache als Rückfall offline.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET') return;
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
-        }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit ?? caches.match('./index.html'))),
-  );
+  if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
+  event.respondWith(respond(req));
 });
+
+/** @param {Request} req */
+async function respond(req) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(req, { ignoreSearch: true });
+  if (hit) return hit;
+  try {
+    return await fetch(req);
+  } catch (err) {
+    const shell = req.mode === 'navigate' ? await cache.match('./index.html') : undefined;
+    if (shell) return shell;
+    throw err;
+  }
+}

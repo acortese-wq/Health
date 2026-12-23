@@ -10,7 +10,7 @@ import { repeatEntry, scaleEntry, possibleDuplicates, dayStatus, foodQuality } f
 import { dailyTargets } from '../domain/micros.js';
 import { FIBER_TARGET_G, SALT_LIMIT_G } from '../domain/foodvision.js';
 import { plannedSession } from '../domain/training.js';
-import { photoBlock } from './photo.js';
+import { photoBlock, waitingList } from './photo.js';
 import { healthPasteBlock } from './garmin.js';
 import { waterPace, waterFact, reminderTimes, buildReminderIcs, drinkMl, fluidOf } from '../domain/hydration.js';
 import { reviewCard } from './review.js';
@@ -54,6 +54,7 @@ export function viewToday(ctx) {
     'div',
     { class: 'stack' },
     h('h1', { class: 'sr-only' }, 'Heute'),
+    waitingList(ctx, true),
     summary(ctx, snap),
     planTodayCard(ctx),
     supplementTodayCard(ctx),

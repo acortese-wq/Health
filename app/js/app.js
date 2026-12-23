@@ -20,6 +20,7 @@ import { viewIntuitive, viewCravings } from './views/intuitive.js';
 import { viewReplenish } from './views/replenish.js';
 import { viewLearn, viewGoals, viewCounsel } from './views/program.js';
 import { takeConnectToken } from './garminlink.js';
+import { loadWaiting, QUEUE_DAYS } from './photostore.js';
 import { viewTraining } from './views/training.js';
 import { viewHealth } from './views/health.js';
 import { viewKnowledge } from './views/knowledge.js';
@@ -186,6 +187,9 @@ function dirtyInputs() {
   return out;
 }
 
+/** Eine neue Version ist geladen und läuft ab dem nächsten Start. */
+let updateReady = false;
+
 /** Letzter Speicherversuch fehlgeschlagen? Dann bleibt ein Hinweis sichtbar. */
 let unsaved = false;
 
@@ -323,6 +327,15 @@ function render() {
   );
 
   const banners = [];
+  if (updateReady)
+    banners.push(
+      h(
+        'div',
+        { class: 'banner banner-info', role: 'status', id: 'update-banner' },
+        'Eine neue Version ist bereit. ',
+        h('button', { type: 'button', class: 'link-btn', id: 'update-now', on: { click: () => location.reload() } }, 'Jetzt laden'),
+      ),
+    );
   if (!storage)
     banners.push(
       h(
@@ -614,6 +627,8 @@ window.addEventListener('resize', () => {
 });
 
 render();
+// Fotos, die noch auf die Auswertung warten, nachladen (IndexedDB antwortet erst später)
+loadWaiting(addDays(toISODate(), -QUEUE_DAYS)).then((n) => n && render());
 waterNudge();
 if (garminConnected) toast('Mit Garmin verbunden. Neue Werte kommen, sobald deine Uhr synchronisiert.');
 
@@ -623,7 +638,29 @@ navigator.storage?.persist?.().catch(() => {
 });
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {
-    /* Offline-Modus nicht verfügbar; App funktioniert trotzdem. */
+  const sw = navigator.serviceWorker;
+  // Beim allerersten Besuch übernimmt der Service Worker ebenfalls; das ist keine neue Version
+  let installed = Boolean(sw.controller);
+  sw.addEventListener('controllerchange', () => {
+    if (installed) {
+      updateReady = true;
+      render();
+    }
+    installed = true;
   });
+  sw.register('./sw.js')
+    .then((reg) => {
+      // Die Home-Bildschirm-App bleibt oft tagelang offen: beim Zurückkehren nach Neuem schauen
+      let checked = Date.now();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible' || Date.now() - checked < 30 * 60 * 1000) return;
+        checked = Date.now();
+        reg.update().catch(() => {
+          /* offline: beim nächsten Mal */
+        });
+      });
+    })
+    .catch(() => {
+      /* Offline-Modus nicht verfügbar; App funktioniert trotzdem. */
+    });
 }
